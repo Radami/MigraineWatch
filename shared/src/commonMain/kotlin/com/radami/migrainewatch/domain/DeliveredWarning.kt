@@ -9,7 +9,7 @@ import kotlin.time.Instant
  * already announced event look new.
  */
 data class DeliveredWarning(
-    val start: Instant,
-    val end: Instant,
-    val direction: PressureDirection
-)
+    override val start: Instant,
+    override val end: Instant,
+    override val direction: PressureDirection
+) : PressureSpan

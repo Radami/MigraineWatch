@@ -13,6 +13,7 @@ import com.radami.migrainewatch.domain.AlertPhase
 import com.radami.migrainewatch.domain.AlertWindow
 import com.radami.migrainewatch.domain.PressureAlertUseCase
 import com.radami.migrainewatch.domain.PressureDirection
+import com.radami.migrainewatch.domain.isSameEventAs
 import com.radami.migrainewatch.notifications.AlertNotifier
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -47,7 +48,7 @@ class AlertNotificationWorker @AssistedInject constructor(
         // between reconciles, so confirm the event is still there before waking the user.
         val now = Clock.System.now()
         val stillForecast = alertUseCase.currentAlerts(now)
-            .any { AlertNotificationDecider.isSameEvent(it, alert) }
+            .any { it.isSameEventAs(alert) }
         if (!stillForecast) return Result.success()
 
         // Matched on the event, not merely on direction: an unrelated drop announced this
@@ -55,7 +56,7 @@ class AlertNotificationWorker @AssistedInject constructor(
         val alreadySent = notifiedAlertDao
             .getNotifiedSince(now - AlertNotificationDecider.NOTIFICATION_LOOKBACK)
             .mapNotNull { it.toDeliveredWarning() }
-            .any { AlertNotificationDecider.covers(it, alert) }
+            .any { it.isSameEventAs(alert) }
         if (alreadySent) return Result.success()
 
         // Read now rather than carried from the scheduler: work can run hours after its delay

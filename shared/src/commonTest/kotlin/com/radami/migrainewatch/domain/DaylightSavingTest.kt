@@ -162,6 +162,18 @@ class DaylightSavingTest {
         assertEquals(expected, actual)
     }
 
+    /** 01:30 floors to 00:00, which Santiago skipped on the 6th; the day's first moment stands in. */
+    @Test
+    fun `a short-step anchor on a skipped hour is the first moment after the gap`() {
+        // 01:30 on the 6th in Santiago, on summer time (UTC-3).
+        val now = Instant.parse("2026-09-06T04:30:00Z")
+
+        val window = ChartWindow.around(now, ChartStep.ThreeHours, SANTIAGO)
+
+        // 01:00 local, the instant the 5th ended.
+        assertEquals(Instant.parse("2026-09-06T04:00:00Z").epochSeconds, window.anchorEpochSecond)
+    }
+
     @Test
     fun `the daily anchor is local noon on a day without midnight`() {
         // 14:37 on the 6th in Santiago, now on summer time (UTC-3).

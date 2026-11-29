@@ -5,7 +5,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -58,13 +57,27 @@ data class LocationData(
     val zone: TimeZone get() = knownZone ?: TimeZone.currentSystemDefault()
 }
 
+/** Where an [AppSettings] value came from. */
+enum class SettingsOrigin {
+
+    /** Read from the store. */
+    STORED,
+
+    /**
+     * The defaults, standing in while the store can't be read. Says nothing about what the user
+     * set, so a watcher must not read a change into it (no location here is not a move).
+     */
+    FALLBACK
+}
+
 data class AppSettings(
     val alertThresholdHpa: Float = AlertSensitivity.Default.thresholdHpa,
     /** Whether the user wants alerts, not whether the system will deliver them. Tracked separately. */
     val notificationsEnabled: Boolean = true,
     val notificationPermissionRequested: Boolean = false,
     val onboardingComplete: Boolean = false,
-    val location: LocationData = LocationData()
+    val location: LocationData = LocationData(),
+    val origin: SettingsOrigin = SettingsOrigin.STORED
 ) {
     /** The preset the stored threshold corresponds to, for screens that offer the choice. */
     val alertSensitivity: AlertSensitivity get() = AlertSensitivity.forThreshold(alertThresholdHpa)
@@ -97,17 +110,9 @@ class UserPreferences(
      * Falls back to defaults on a read failure and keeps the flow alive: letting it throw
      * would crash a screen's viewModelScope and kill PressureRepository's move-watcher.
      * [retryWhen] resubscribes so it recovers if the store heals; `catch` would not.
+     * The defaults are marked [SettingsOrigin.FALLBACK], so watchers can tell them from a change.
      */
-    val settings: Flow<AppSettings> = dataStore.data.retryWhen { cause, attempt ->
-        if (cause !is IOException) return@retryWhen false
-        Logger.e(TAG, "Could not read settings; falling back to defaults", cause)
-
-        // Emit only once, on the first failure, not on every retry attempt.
-        if (attempt == 0L) emit(emptyPreferences())
-
-        delay(READ_RETRY_MILLIS)
-        true
-    }.map { prefs ->
+    val settings: Flow<AppSettings> = dataStore.data.map { prefs ->
         AppSettings(
             alertThresholdHpa = prefs[Keys.ALERT_THRESHOLD] ?: AlertSensitivity.Default.thresholdHpa,
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
@@ -122,6 +127,15 @@ class UserPreferences(
                 timezone = prefs[Keys.LOCATION_TIMEZONE] ?: UNKNOWN_TIMEZONE
             )
         )
+    }.retryWhen { cause, attempt ->
+        if (cause !is IOException) return@retryWhen false
+        Logger.e(TAG, "Could not read settings; falling back to defaults", cause)
+
+        // Emit only once, on the first failure, not on every retry attempt.
+        if (attempt == 0L) emit(AppSettings(origin = SettingsOrigin.FALLBACK))
+
+        delay(READ_RETRY_MILLIS)
+        true
     }
 
     suspend fun saveLocation(data: LocationData) {

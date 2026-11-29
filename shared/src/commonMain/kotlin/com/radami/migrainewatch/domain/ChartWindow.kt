@@ -37,23 +37,26 @@ data class ChartWindow(
         val POINT_INDICES = 0..7
 
         /**
-         * The window around [now]. Sub-day steps floor to the step boundary; the daily step
-         * snaps to noon in [zone] so the "now" line stays near the current day's label.
+         * The window around [now], pinned in [zone] for every step. Sub-day steps floor to the
+         * step's local hour boundary (00:00, 03:00, … for three hours), so points land on round
+         * local hours, where the location's hourly readings are. The daily step snaps to local
+         * noon so the "now" line stays near the current day's label.
          */
         fun around(
             now: Instant,
             step: ChartStep,
             zone: TimeZone
         ): ChartWindow {
-            val anchor = when (step) {
-                ChartStep.OneDay -> now.toLocalDateTime(zone)
-                    .date
-                    .atTime(DAILY_ANCHOR_HOUR, 0)
-                    .toInstant(zone)
-                    .epochSeconds
+            val local = now.toLocalDateTime(zone)
 
-                else -> (now.epochSeconds / step.seconds) * step.seconds
+            val anchorHour = when (step) {
+                ChartStep.OneDay -> DAILY_ANCHOR_HOUR
+                else -> local.hour / step.hours * step.hours
             }
+
+            // A floored hour skipped by a DST change resolves to the first moment after the
+            // gap, which is still no later than now.
+            val anchor = local.date.atTime(anchorHour, 0).toInstant(zone).epochSeconds
 
             return ChartWindow(anchorEpochSecond = anchor, step = step)
         }
