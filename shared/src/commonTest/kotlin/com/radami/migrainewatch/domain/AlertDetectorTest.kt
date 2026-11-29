@@ -211,7 +211,7 @@ class AlertDetectorTest {
     }
 
     @Test
-    fun `detect collapses noisy overlapping windows into distinct alerts`() {
+    fun `detect keeps noisy overlapping windows as distinct alerts`() {
         // Regression test: stitching old historical rows to a re-anchored mock series used to
         // produce duplicate alerts with identical start times, crashing the LazyColumn keyed on them.
         val seed = 128.242

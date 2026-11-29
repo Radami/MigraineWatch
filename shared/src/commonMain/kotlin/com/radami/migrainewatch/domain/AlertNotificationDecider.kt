@@ -45,7 +45,8 @@ object AlertNotificationDecider {
         return alerts
             // An event that has already finished is history, not a warning.
             .filter { it.end > now }
-            .filterNot { alert -> alreadyNotified.any { covers(it, alert) } }
+            // A warning already sent for the same event covers it, even if the event has moved.
+            .filterNot { alert -> alreadyNotified.any { it.isSameEventAs(alert) } }
             .map { alert ->
                 PendingAlertNotification(alert, notifyAt(alert, now), AlertPhase.of(alert, now))
             }
@@ -61,38 +62,4 @@ object AlertNotificationDecider {
             AlertPhase.AHEAD -> maxOf(alert.start - LEAD_TIME, now)
             AlertPhase.UNDERWAY -> now
         }
-
-    /** Whether [delivered] already announced [alert]: the same event, by [isSameEvent]'s rule. */
-    fun covers(delivered: DeliveredWarning, alert: AlertWindow): Boolean =
-        isSameEvent(
-            delivered.direction, delivered.start, delivered.end,
-            alert.direction, alert.start, alert.end
-        )
-
-    /**
-     * Whether two forecasts describe the same event. Shared with the worker so history and the
-     * live forecast are matched by the same rule.
-     */
-    fun isSameEvent(alert: AlertWindow, other: AlertWindow): Boolean =
-        isSameEvent(
-            alert.direction, alert.start, alert.end,
-            other.direction, other.start, other.end
-        )
-
-    /**
-     * Same direction and overlapping in time (not nearness of start): a refreshed forecast can
-     * stretch or shift an event without it becoming a new one. Matches how [AlertDetector]
-     * itself groups events.
-     */
-    private fun isSameEvent(
-        direction: PressureDirection,
-        start: Instant,
-        end: Instant,
-        otherDirection: PressureDirection,
-        otherStart: Instant,
-        otherEnd: Instant
-    ): Boolean {
-        if (direction != otherDirection) return false
-        return start <= otherEnd && otherStart <= end
-    }
 }

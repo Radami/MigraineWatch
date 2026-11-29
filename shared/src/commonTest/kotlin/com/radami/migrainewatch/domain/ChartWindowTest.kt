@@ -25,13 +25,30 @@ class ChartWindowTest {
             AlertWindow(start = start, end = end, delta = 6f, direction = PressureDirection.DROP)
     }
 
+    /** 14:37 floors to 12:00 local for both short steps: 12 is a multiple of 3 and of 6. */
     @Test
-    fun `hourly step floors the anchor to a step boundary`() {
-        val window = ChartWindow.around(NOW, ChartStep.ThreeHours, ZONE)
+    fun `short steps floor the anchor to a local hour boundary`() {
+        listOf(ChartStep.ThreeHours, ChartStep.SixHours).forEach { step ->
+            val window = ChartWindow.around(NOW, step, ZONE)
 
-        assertEquals(0L, window.anchorEpochSecond % (3 * HOUR))
-        assertTrue(window.anchorEpochSecond <= NOW.epochSeconds)
-        assertTrue(NOW.epochSeconds - window.anchorEpochSecond < 3 * HOUR)
+            val anchor = Instant.fromEpochSeconds(window.anchorEpochSecond).toLocalDateTime(ZONE)
+            assertEquals(LocalDateTime(2026, 8, 22, 12, 0), anchor)
+        }
+    }
+
+    /**
+     * Kathmandu is 5:45 ahead of UTC, so its hourly readings sit at a quarter past each UTC
+     * hour. Floored in UTC, every point would fall between two readings, labelled ":45".
+     */
+    @Test
+    fun `short steps land on round local hours in a quarter-hour zone`() {
+        val kathmandu = TimeZone.of("Asia/Kathmandu")
+        val now = LocalDateTime(2026, 8, 22, 14, 37).toInstant(kathmandu)
+
+        val window = ChartWindow.around(now, ChartStep.ThreeHours, kathmandu)
+
+        // 12:00 in Kathmandu.
+        assertEquals(Instant.parse("2026-08-22T06:15:00Z").epochSeconds, window.anchorEpochSecond)
     }
 
     @Test
