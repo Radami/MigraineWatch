@@ -4,6 +4,7 @@ import com.radami.migrainewatch.coroutines.catchingFailures
 import com.radami.migrainewatch.data.local.dao.PressureReadingDao
 import com.radami.migrainewatch.data.model.PressureReading
 import com.radami.migrainewatch.data.preferences.LocationData
+import com.radami.migrainewatch.data.preferences.SettingsOrigin
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.data.remote.OpenMeteoApi
 import com.radami.migrainewatch.data.remote.OpenMeteoArchiveApi
@@ -173,11 +174,14 @@ class PressureRepository(
     private fun observeLocationChanges() {
         scope.launch {
             prefs.settings
+                // Defaults standing in for an unreadable store are not a location. Skipped
+                // before the change check, so the real location coming back isn't a move.
+                .filter { it.origin == SettingsOrigin.STORED }
                 .map { SeriesLocation(it.location.lat, it.location.lon, it.location.timezone) }
                 .distinctUntilChanged()
                 // The location active at startup is where the stored data already is.
                 .drop(1)
-                // Filters out the zero/zero default (a failed settings read, not a real move).
+                // Filters out zero/zero (no location set): there is nothing to fetch for.
                 // Placed after drop(1) so onboarding's first real location still counts.
                 .filter { it.lat != 0.0 || it.lon != 0.0 }
                 .collect { fetch(RefreshMode.ReplaceEverything) }

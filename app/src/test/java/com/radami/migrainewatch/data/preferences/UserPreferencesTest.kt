@@ -42,20 +42,24 @@ class UserPreferencesTest {
     fun `a stored location is read back`() = runTest {
         every { dataStore.data } returns flowOf(preferencesOf(BERLIN_LAT, BERLIN_LON))
 
-        val location = UserPreferences(dataStore).settings.first().location
+        val settings = UserPreferences(dataStore).settings.first()
 
-        assertEquals(BERLIN_LAT, location.lat, 0.0)
-        assertEquals(BERLIN_LON, location.lon, 0.0)
+        assertEquals(BERLIN_LAT, settings.location.lat, 0.0)
+        assertEquals(BERLIN_LON, settings.location.lon, 0.0)
+        assertEquals(SettingsOrigin.STORED, settings.origin)
     }
 
-    /** The defaults, not an exception — and certainly not a stream that has stopped. */
+    /**
+     * The defaults, not an exception — and certainly not a stream that has stopped. Marked as
+     * standing in, so the location watch doesn't take "no location" for a move.
+     */
     @Test
     fun `a store that cannot be read falls back to the defaults`() = runTest {
         every { dataStore.data } returns flow { throw IOException("store unreadable") }
 
         val settings = UserPreferences(dataStore).settings.first()
 
-        assertEquals(AppSettings(), settings)
+        assertEquals(AppSettings(origin = SettingsOrigin.FALLBACK), settings)
     }
 
     /**
@@ -72,8 +76,9 @@ class UserPreferencesTest {
 
         val emissions = UserPreferences(dataStore).settings.take(2).toList()
 
-        assertEquals(AppSettings(), emissions.first())
+        assertEquals(AppSettings(origin = SettingsOrigin.FALLBACK), emissions.first())
         assertEquals(BERLIN_LAT, emissions.last().location.lat, 0.0)
+        assertEquals(SettingsOrigin.STORED, emissions.last().origin)
     }
 
     /** A failure that is not about reading the file is a bug, and is left to surface. */

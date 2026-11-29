@@ -4,6 +4,7 @@ import com.radami.migrainewatch.data.local.dao.PressureReadingDao
 import com.radami.migrainewatch.data.model.PressureReading
 import com.radami.migrainewatch.data.preferences.AppSettings
 import com.radami.migrainewatch.data.preferences.LocationData
+import com.radami.migrainewatch.data.preferences.SettingsOrigin
 import com.radami.migrainewatch.data.preferences.UNKNOWN_TIMEZONE
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.data.remote.OpenMeteoApi
@@ -75,6 +76,9 @@ class PressureRepositoryTest {
             name = "Reykjavik, Iceland",
             timezone = "Atlantic/Reykjavik"
         )
+
+        /** What an unreadable store reports: the defaults, marked as standing in. */
+        val FALLBACK_SETTINGS = AppSettings(origin = SettingsOrigin.FALLBACK)
 
         /** Enough callers that a fetch per caller would be unmistakable in the count. */
         const val OVERLAPPING_CALLERS = 5
@@ -344,7 +348,7 @@ class PressureRepositoryTest {
         repository.refresh()
         assertEquals(RefreshState.Updated, repository.refreshState.value)
 
-        settings.value = AppSettings()
+        settings.value = FALLBACK_SETTINGS
         advanceUntilIdle()
 
         // If acted on, this would cancel any in-flight fetch and settle on NoLocation, making
@@ -358,7 +362,7 @@ class PressureRepositoryTest {
         coEvery { forecastApi.getForecast(any(), any(), timezone = any()) } returns response()
         stubRecentHistory()
 
-        settings.value = AppSettings()
+        settings.value = FALLBACK_SETTINGS
         advanceUntilIdle()
 
         settings.value = AppSettings(location = KATHMANDU)
@@ -367,6 +371,41 @@ class PressureRepositoryTest {
         coVerify {
             forecastApi.getForecast(KATHMANDU.lat, KATHMANDU.lon, timezone = KATHMANDU.timezone)
         }
+    }
+
+    /**
+     * The store recovering hands back the location it had all along. Read as a move, it would
+     * replace the whole series and lose the archive history older than 30 days for good.
+     */
+    @Test
+    fun `settings recovering from a failed read is not treated as a move`() = runTest {
+        coEvery { forecastApi.getForecast(any(), any(), timezone = any()) } returns response()
+        stubRecentHistory()
+
+        settings.value = FALLBACK_SETTINGS
+        advanceUntilIdle()
+        settings.value = AppSettings(location = BERLIN)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { forecastApi.getForecast(any(), any(), timezone = any()) }
+        coVerify(exactly = 0) { dao.replaceAllReadings(any(), any()) }
+    }
+
+    /** Same, when the very first read at startup is the one that failed. */
+    @Test
+    fun `settings recovering from a failed read at startup is not treated as a move`() = runTest {
+        coEvery { forecastApi.getForecast(any(), any(), timezone = any()) } returns response()
+        stubRecentHistory()
+
+        settings.value = FALLBACK_SETTINGS
+        PressureRepository(dao, forecastApi, archiveApi, prefs, refreshScope)
+        advanceUntilIdle()
+
+        settings.value = AppSettings(location = BERLIN)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { forecastApi.getForecast(any(), any(), timezone = any()) }
+        coVerify(exactly = 0) { dao.replaceAllReadings(any(), any()) }
     }
 
     @Test
