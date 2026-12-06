@@ -5,6 +5,7 @@ import com.radami.migrainewatch.data.location.DevicePosition
 import com.radami.migrainewatch.data.location.LocationFollower
 import com.radami.migrainewatch.data.location.LocationTracking
 import com.radami.migrainewatch.data.location.PlaceNamer
+import com.radami.migrainewatch.format.formatPlaceName
 import com.radami.migrainewatch.logging.Logger
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
@@ -146,7 +147,5 @@ class IosPlaceNamer : PlaceNamer {
         }
 }
 
-private fun CLPlacemark.shortName(): String? {
-    val city = locality ?: subAdministrativeArea ?: administrativeArea
-    return listOfNotNull(city, country).joinToString(", ").ifEmpty { null }
-}
+private fun CLPlacemark.shortName(): String? =
+    formatPlaceName(locality = locality, district = subAdministrativeArea, region = administrativeArea, country = country)

@@ -18,6 +18,27 @@ private const val OFF = "Location is off"
  */
 fun formatWarningBody(placeName: String, timing: String): String = "$placeName$SEPARATOR$timing"
 
+/** Joins a place's city and country; ", " reads naturally where the " · " separator wouldn't. */
+private const val PLACE_SEPARATOR = ", "
+
+/**
+ * A place's name from a geocoder's answer: city and country, "Zurich, Switzerland". Short
+ * enough for a header and a notification, and the same on both platforms.
+ *
+ * The city is the most local part the geocoder gave: the town, else the district, else the
+ * region, so a rural fix still gets a name ("Graubünden, Switzerland").
+ *
+ * @param locality the town or city, when known.
+ * @param district the area around it, such as a county ("subAdminArea" on Android).
+ * @param region the state or canton ("adminArea" on Android).
+ * @param country the country's name.
+ * @return null when the geocoder gave none of these, so the caller falls back.
+ */
+fun formatPlaceName(locality: String?, district: String?, region: String?, country: String?): String? {
+    val city = locality ?: district ?: region
+    return listOfNotNull(city, country).joinToString(PLACE_SEPARATOR).ifEmpty { null }
+}
+
 /**
  * The line under the location's name: how it is kept up to date, and since when the app has
  * been using it, in the location's own zone.
