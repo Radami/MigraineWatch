@@ -1,5 +1,7 @@
 package com.radami.migrainewatch.ui
 
+import com.radami.migrainewatch.data.location.PlaceNamer
+import com.radami.migrainewatch.data.location.LocationUpkeep
 import com.radami.migrainewatch.IosAppGraph
 import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
 import com.radami.migrainewatch.data.preferences.UserPreferences
@@ -41,6 +43,8 @@ class IosUiDependencies(graph: IosAppGraph) : UiDependencies {
     override val notificationPermissions: NotificationPermissions = IosNotificationPermissions()
     override val alertDebugTools: AlertDebugTools = IosAlertDebugTools(graph, scope)
     override val appInfo: AppInfo = bundleAppInfo()
+    override val locationUpkeep: LocationUpkeep = graph.locationUpkeep
+    override val placeNamer: PlaceNamer = graph.placeNamer
 }
 
 /** The name and version from the app's Info.plist; the build type from how Kotlin was compiled. */

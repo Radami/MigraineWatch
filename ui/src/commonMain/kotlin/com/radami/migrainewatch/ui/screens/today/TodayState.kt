@@ -1,5 +1,6 @@
 package com.radami.migrainewatch.ui.screens.today
 
+import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.data.model.PressureReading
 import com.radami.migrainewatch.data.model.SymptomEntry
 import com.radami.migrainewatch.data.model.toSymptomDay
@@ -47,7 +48,8 @@ data class TodayState(
     val leadAlertPhase: AlertPhase?,
     val alertThresholdHpa: Float,
     val symptomFreeStreak: SymptomFreeStreak?,
-    val locationName: String,
+    /** The saved location, named in the header with how it is kept up to date. */
+    val location: LocationData,
     /** The location's zone, which every date and time on the screen is shown in. */
     val zone: TimeZone,
     val lastUpdated: Instant?,
@@ -93,7 +95,7 @@ fun todayState(
         leadAlertPhase = pending.firstOrNull()?.let { AlertPhase.of(it, now) },
         alertThresholdHpa = settings.alertThresholdHpa,
         symptomFreeStreak = SymptomFreeStreak.from(entries.map { it.toSymptomDay() }, today),
-        locationName = settings.location.name,
+        location = settings.location,
         zone = zone,
         lastUpdated = readings.maxOfOrNull { it.fetchedDateTime },
         outlookGap = outlookGap(outlook, readings, refreshState)

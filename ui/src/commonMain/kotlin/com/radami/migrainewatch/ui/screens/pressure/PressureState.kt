@@ -1,5 +1,6 @@
 package com.radami.migrainewatch.ui.screens.pressure
 
+import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.data.model.PressureReading
 import com.radami.migrainewatch.data.preferences.AppSettings
 import com.radami.migrainewatch.data.repository.RefreshState
@@ -15,7 +16,8 @@ data class PressureState(
     val readings: List<PressureReading>,
     val alertWindows: List<AlertWindow>,
     val alertThresholdHpa: Float,
-    val locationName: String,
+    /** The saved location, named in the header with how it is kept up to date. */
+    val location: LocationData,
     /** The location's zone, which the chart and every time on the screen are shown in. */
     val zone: TimeZone,
     val lastUpdated: Instant?,
@@ -47,7 +49,7 @@ fun pressureState(
         readings = readings,
         alertWindows = alerts,
         alertThresholdHpa = settings.alertThresholdHpa,
-        locationName = settings.location.name,
+        location = settings.location,
         zone = settings.location.zone,
         lastUpdated = readings.maxOfOrNull { it.fetchedDateTime },
         refreshState = refreshState

@@ -1,12 +1,14 @@
 package com.radami.migrainewatch.data.preferences
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.radami.migrainewatch.data.model.ReadingPlace
 import com.radami.migrainewatch.logging.Logger
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.datetime.IllegalTimeZoneException
 import kotlinx.datetime.TimeZone
 import okio.IOException
+import kotlin.time.Instant
 
 /** Stored when a location's zone hasn't been looked up yet; see [LocationData.knownZone]. */
 const val UNKNOWN_TIMEZONE = ""
@@ -27,13 +30,34 @@ const val UNKNOWN_TIMEZONE = ""
  */
 private const val LEGACY_UNKNOWN_TIMEZONE = "UTC"
 
+/** Stored in 0 for "no time recorded": a missing key and an old install read the same. */
+private const val NO_TIME = 0L
+
+/** How the saved location was picked, as stored. */
+object LocationSource {
+
+    /** The device's own position, which the app keeps following. */
+    const val GPS = "gps"
+
+    /** A city the user searched for; it stays put. */
+    const val MANUAL = "manual"
+}
+
+/** What a device position is called when the geocoder can't name it. Never coordinates. */
+const val CURRENT_LOCATION_NAME = "Current location"
+
 data class LocationData(
-    val source: String = "",       // "gps" | "manual"
+    val source: String = "",       // LocationSource.GPS | LocationSource.MANUAL
     val lat: Double = 0.0,
     val lon: Double = 0.0,
     val name: String = "",
-    val timezone: String = UNKNOWN_TIMEZONE
+    val timezone: String = UNKNOWN_TIMEZONE,
+    /** When the app arrived at this place, not when it last looked. Null on older installs. */
+    val since: Instant? = null
 ) {
+    /** Whether this location follows the device, rather than being a city the user chose. */
+    val followsDevice: Boolean get() = source == LocationSource.GPS
+
     /**
      * The location's own zone, or null until it's known. Unknown for a GPS fix, which comes
      * without one, and for a city the geocoder gave none for; the next forecast fetch looks
@@ -83,6 +107,8 @@ data class AppSettings(
      * reconcile with a location set. See AlertReconciler for why it is kept.
      */
     val warningsPlace: ReadingPlace? = null,
+    /** Whether the user was asked for background location, so the question comes only once. */
+    val backgroundLocationAsked: Boolean = false,
     val origin: SettingsOrigin = SettingsOrigin.STORED
 ) {
     /** The preset the stored threshold corresponds to, for screens that offer the choice. */
@@ -112,6 +138,8 @@ class UserPreferences(
         val ONBOARDING_COMPLETE = booleanPreferencesKey("onboarding_complete")
         val WARNINGS_LAT = doublePreferencesKey("warnings_lat")
         val WARNINGS_LON = doublePreferencesKey("warnings_lon")
+        val LOCATION_SINCE = longPreferencesKey("location_since")
+        val BACKGROUND_LOCATION_ASKED = booleanPreferencesKey("background_location_asked")
     }
 
     /**
@@ -132,9 +160,11 @@ class UserPreferences(
                 lat = prefs[Keys.LOCATION_LAT] ?: 0.0,
                 lon = prefs[Keys.LOCATION_LON] ?: 0.0,
                 name = prefs[Keys.LOCATION_NAME] ?: "",
-                timezone = prefs[Keys.LOCATION_TIMEZONE] ?: UNKNOWN_TIMEZONE
+                timezone = prefs[Keys.LOCATION_TIMEZONE] ?: UNKNOWN_TIMEZONE,
+                since = instantOf(prefs[Keys.LOCATION_SINCE])
             ),
-            warningsPlace = warningsPlaceOf(prefs)
+            warningsPlace = warningsPlaceOf(prefs),
+            backgroundLocationAsked = prefs[Keys.BACKGROUND_LOCATION_ASKED] ?: false
         )
     }.retryWhen { cause, attempt ->
         if (cause !is IOException) return@retryWhen false
@@ -155,14 +185,41 @@ class UserPreferences(
         return ReadingPlace(latitude, longitude)
     }
 
+    private fun instantOf(epochSeconds: Long?): Instant? =
+        epochSeconds?.takeIf { it != NO_TIME }?.let { Instant.fromEpochSeconds(it) }
+
     suspend fun saveLocation(data: LocationData) {
+        dataStore.edit { prefs -> prefs.writeLocation(data) }
+    }
+
+    /**
+     * Saves [data], a place the device moved to, unless the user picked a city meanwhile: a
+     * fix that lands while they search must not replace what they chose.
+     *
+     * @return whether it was saved.
+     */
+    suspend fun saveDeviceMove(data: LocationData): Boolean {
+        var saved = false
         dataStore.edit { prefs ->
-            prefs[Keys.LOCATION_SOURCE] = data.source
-            prefs[Keys.LOCATION_LAT] = data.lat
-            prefs[Keys.LOCATION_LON] = data.lon
-            prefs[Keys.LOCATION_NAME] = data.name
-            prefs[Keys.LOCATION_TIMEZONE] = data.timezone
+            if (prefs[Keys.LOCATION_SOURCE] != LocationSource.GPS) return@edit
+
+            prefs.writeLocation(data)
+            saved = true
         }
+        return saved
+    }
+
+    private fun MutablePreferences.writeLocation(data: LocationData) {
+        this[Keys.LOCATION_SOURCE] = data.source
+        this[Keys.LOCATION_LAT] = data.lat
+        this[Keys.LOCATION_LON] = data.lon
+        this[Keys.LOCATION_NAME] = data.name
+        this[Keys.LOCATION_TIMEZONE] = data.timezone
+        this[Keys.LOCATION_SINCE] = data.since?.epochSeconds ?: NO_TIME
+    }
+
+    suspend fun setBackgroundLocationAsked() {
+        dataStore.edit { it[Keys.BACKGROUND_LOCATION_ASKED] = true }
     }
 
     /**

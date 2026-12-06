@@ -39,16 +39,23 @@ enum BackgroundRefresh {
         }
     }
 
-    /// For the app coming to the foreground: reconciles every time, fetches only once the forecast has aged.
+    /// For the app coming to the foreground: reads where the device is, reconciles every time,
+    /// and fetches only once the forecast has aged.
     static func runNow() {
-        Task { await refresh(.whenStale) }
+        Task {
+            do {
+                _ = try await AppDelegate.graph.appOpened()
+            } catch {
+                log.error("Refresh failed: \(String(describing: error), privacy: .public)")
+            }
+        }
     }
 
+    /// Renews location following, then fetches whatever the forecast's age.
     /// @return whether the app is now up to date.
-    @discardableResult
-    static func refresh(_ policy: RefreshPolicy) async -> Bool {
+    private static func backgroundRun() async -> Bool {
         do {
-            let upToDate: KotlinBoolean? = try await AppDelegate.graph.refreshAndReconcile(policy: policy)
+            let upToDate: KotlinBoolean? = try await AppDelegate.graph.backgroundRun()
             return upToDate?.boolValue ?? false
         } catch {
             log.error("Refresh failed: \(String(describing: error), privacy: .public)")
@@ -61,7 +68,7 @@ enum BackgroundRefresh {
 
         let completion = TaskCompletion(task)
         let work = Task {
-            completion.finish(success: await refresh(.always))
+            completion.finish(success: await backgroundRun())
         }
 
         // Cancelling the Swift task doesn't reach the Kotlin coroutine doing the fetch, so the

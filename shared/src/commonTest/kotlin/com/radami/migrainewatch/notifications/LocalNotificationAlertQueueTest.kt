@@ -1,8 +1,5 @@
 package com.radami.migrainewatch.notifications
 
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.emptyPreferences
 import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
 import com.radami.migrainewatch.data.model.NotifiedAlert
 import com.radami.migrainewatch.data.preferences.LocationData
@@ -11,8 +8,7 @@ import com.radami.migrainewatch.domain.AlertPhase
 import com.radami.migrainewatch.domain.AlertWindow
 import com.radami.migrainewatch.domain.PendingAlertNotification
 import com.radami.migrainewatch.domain.PressureDirection
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
+import com.radami.migrainewatch.testing.InMemoryDataStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -77,17 +73,6 @@ class LocalNotificationAlertQueueTest {
         }
     }
 
-    private class InMemoryDataStore : DataStore<Preferences> {
-        private val state = MutableStateFlow(emptyPreferences())
-
-        override val data: Flow<Preferences> = state
-
-        override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
-            state.value = transform(state.value)
-            return state.value
-        }
-    }
-
     private val center = FakeCenter()
     private val dao = FakeDao()
     private val userPreferences = UserPreferences(InMemoryDataStore())
@@ -99,7 +84,7 @@ class LocalNotificationAlertQueueTest {
     private val pending = PendingAlertNotification(alert, notifyAt = NOTIFY_AT, phase = AlertPhase.AHEAD)
 
     @Test
-    fun aWarningIsScheduledWordedInTheLocationZone() = runTest {
+    fun aWarningIsScheduledNamingThePlaceAndWordedInItsZone() = runTest {
         userPreferences.saveLocation(
             LocationData(source = "manual", lat = 27.7172, lon = 85.324, name = "Kathmandu", timezone = "Asia/Kathmandu")
         )
@@ -110,7 +95,7 @@ class LocalNotificationAlertQueueTest {
             LocalNotification(
                 identifier = NAME,
                 title = "Pressure drop (9.0 hPa in 24h)",
-                body = "Starts Tuesday 05:45",
+                body = "Kathmandu · Starts Tuesday 05:45",
                 fireAt = NOTIFY_AT
             ),
             center.pending.getValue(NAME)

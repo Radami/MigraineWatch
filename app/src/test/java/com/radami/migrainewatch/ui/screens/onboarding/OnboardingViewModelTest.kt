@@ -1,5 +1,6 @@
 package com.radami.migrainewatch.ui.screens.onboarding
 
+import com.radami.migrainewatch.data.location.PlaceNamer
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.data.remote.GeocodingApi
 import com.radami.migrainewatch.data.remote.dto.GeocodingResponse
@@ -49,7 +50,7 @@ class OnboardingViewModelTest {
         Dispatchers.setMain(testDispatcher)
         coEvery { geocodingApi.search("Zurich", any(), any(), any()) } returns GeocodingResponse(listOf(ZURICH))
 
-        viewModel = OnboardingViewModel(geocodingApi, mockk<UserPreferences>(relaxed = true), mockk<NotificationPermissions>())
+        viewModel = OnboardingViewModel(geocodingApi, mockk<UserPreferences>(relaxed = true), mockk<NotificationPermissions>(), mockk<PlaceNamer>())
     }
 
     @After

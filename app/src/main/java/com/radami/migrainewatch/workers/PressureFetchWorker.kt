@@ -10,6 +10,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.radami.migrainewatch.coroutines.catchingFailures
+import com.radami.migrainewatch.data.location.LocationUpkeep
+import com.radami.migrainewatch.data.location.LocationUpkeepTrigger
 import com.radami.migrainewatch.data.repository.PressureRepository
 import com.radami.migrainewatch.data.repository.RefreshState
 import com.radami.migrainewatch.domain.AlertReconciler
@@ -23,7 +25,8 @@ class PressureFetchWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted params: WorkerParameters,
     private val pressureRepository: PressureRepository,
-    private val alertReconciler: AlertReconciler
+    private val alertReconciler: AlertReconciler,
+    private val locationUpkeep: LocationUpkeep
 ) : CoroutineWorker(appContext, params) {
 
     /**
@@ -38,6 +41,11 @@ class PressureFetchWorker @AssistedInject constructor(
             .getOrElse { Result.retry() }
 
     private suspend fun refreshAndReconcile(): Result {
+        // Renews the move subscription and tells the user if following stopped. Its own catch:
+        // a location problem must not cost the forecast for the place already saved.
+        catchingFailures { locationUpkeep.run(LocationUpkeepTrigger.BackgroundRun) }
+            .onFailure { Logger.e(TAG, "Location upkeep failed", it) }
+
         val outcome = pressureRepository.refresh()
 
         // Reconcile always runs, even on a failed fetch: the clock has moved regardless,

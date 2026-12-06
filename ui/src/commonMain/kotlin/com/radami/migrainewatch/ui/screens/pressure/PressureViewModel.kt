@@ -62,7 +62,7 @@ data class PressureUiState(
     val alertWindows: List<AlertWindow> = emptyList(),
     val alertThresholdHpa: Float = AlertSensitivity.Default.thresholdHpa,
     val selectedRange: TimeRange = TimeRange.Days7,
-    val locationName: String = "",
+    val location: LocationData = LocationData(),
     /** The location's zone, which the chart and every time on the screen are shown in. */
     val zone: TimeZone = LocationData().zone,
     val lastUpdated: Instant? = null,
@@ -155,7 +155,7 @@ private fun PressureState.toUiState(selectedRange: TimeRange) = PressureUiState(
     alertWindows = alertWindows,
     alertThresholdHpa = alertThresholdHpa,
     selectedRange = selectedRange,
-    locationName = locationName,
+    location = location,
     zone = zone,
     lastUpdated = lastUpdated,
     refreshState = refreshState,

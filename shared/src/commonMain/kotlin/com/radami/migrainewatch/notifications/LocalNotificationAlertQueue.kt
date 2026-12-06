@@ -9,6 +9,7 @@ import com.radami.migrainewatch.domain.PendingAlertNotification
 import com.radami.migrainewatch.format.AlertTimingDetail
 import com.radami.migrainewatch.format.formatAlertHeadline
 import com.radami.migrainewatch.format.formatAlertTiming
+import com.radami.migrainewatch.format.formatWarningBody
 import com.radami.migrainewatch.logging.Logger
 import kotlinx.coroutines.flow.first
 import kotlin.time.Clock
@@ -53,7 +54,10 @@ class LocalNotificationAlertQueue(
             LocalNotification(
                 identifier = name,
                 title = formatAlertHeadline(alert.delta, alert.direction),
-                body = formatAlertTiming(alert, notification.phase, AlertTimingDetail.WithEnd, zone),
+                body = formatWarningBody(
+                    placeName = settings.location.name,
+                    timing = formatAlertTiming(alert, notification.phase, AlertTimingDetail.WithEnd, zone)
+                ),
                 fireAt = notification.notifyAt
             )
         )

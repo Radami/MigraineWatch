@@ -87,7 +87,7 @@ class PressureStateTest {
         val pressure = state(listOf(reading(NOW)), settings = settings)
 
         assertEquals(TimeZone.of("Europe/Zurich"), pressure.zone)
-        assertEquals("Zurich", pressure.locationName)
+        assertEquals("Zurich", pressure.location.name)
         assertEquals(AlertSensitivity.HIGH.thresholdHpa, pressure.alertThresholdHpa)
     }
 

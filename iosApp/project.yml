@@ -24,6 +24,7 @@ targets:
         UILaunchScreen: {}
         CADisableMinimumFrameDurationOnPhone: true
         NSLocationWhenInUseUsageDescription: Pressure varies by location. MigraineWatch uses yours to show accurate readings and warnings.
+        NSLocationAlwaysAndWhenInUseUsageDescription: MigraineWatch checks your approximate location in the background, even when the app is closed, so warnings are for where you are.
         UIBackgroundModes:
           - fetch
         BGTaskSchedulerPermittedIdentifiers:

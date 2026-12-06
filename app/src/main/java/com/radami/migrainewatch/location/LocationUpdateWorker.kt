@@ -1,0 +1,76 @@
+package com.radami.migrainewatch.location
+
+import android.content.Context
+import androidx.hilt.work.HiltWorker
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.radami.migrainewatch.coroutines.catchingFailures
+import com.radami.migrainewatch.data.location.DevicePosition
+import com.radami.migrainewatch.data.location.LocationCheck
+import com.radami.migrainewatch.data.location.LocationRefresher
+import com.radami.migrainewatch.data.repository.PressureRepository
+import com.radami.migrainewatch.domain.AlertReconciler
+import com.radami.migrainewatch.logging.Logger
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+
+/**
+ * Handles one move: saves it if it is one, then fetches and rebuilds the warnings for the new
+ * place right away, rather than waiting up to an hour for the next background run.
+ */
+@HiltWorker
+class LocationUpdateWorker @AssistedInject constructor(
+    @Assisted appContext: Context,
+    @Assisted params: WorkerParameters,
+    private val refresher: LocationRefresher,
+    private val pressureRepository: PressureRepository,
+    private val alertReconciler: AlertReconciler
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val position = positionOf(inputData.getDouble(KEY_LATITUDE, Double.NaN), inputData.getDouble(KEY_LONGITUDE, Double.NaN))
+        if (position == null) {
+            Logger.e(TAG, "A location update arrived without a position")
+            return Result.failure()
+        }
+
+        // A failure here is a bug, not a lost move: the next wake or app open tries again.
+        return catchingFailures { handle(position) }
+            .onFailure { Logger.e(TAG, "Could not handle a location update", it) }
+            .getOrElse { Result.failure() }
+    }
+
+    private suspend fun handle(position: DevicePosition): Result {
+        if (refresher.onFix(position) != LocationCheck.Moved) return Result.success()
+
+        pressureRepository.refresh()
+        alertReconciler.reconcile()
+        return Result.success()
+    }
+
+    private fun positionOf(latitude: Double, longitude: Double): DevicePosition? {
+        if (latitude.isNaN() || longitude.isNaN()) return null
+
+        return DevicePosition(latitude, longitude)
+    }
+
+    companion object {
+        private const val TAG = "LocationUpdateWorker"
+        private const val WORK_NAME = "location_update"
+        private const val KEY_LATITUDE = "latitude"
+        private const val KEY_LONGITUDE = "longitude"
+
+        /** The newest fix replaces one still waiting: only where the device is now matters. */
+        fun enqueue(workManager: WorkManager, position: DevicePosition) {
+            val request = OneTimeWorkRequestBuilder<LocationUpdateWorker>()
+                .setInputData(workDataOf(KEY_LATITUDE to position.latitude, KEY_LONGITUDE to position.longitude))
+                .build()
+
+            workManager.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+        }
+    }
+}

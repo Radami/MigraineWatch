@@ -84,7 +84,7 @@ class AlertNotificationWorkerTest {
         )
         every { userPreferences.settings } returns flowOf(settings)
         coEvery { notifiedAlertDao.getNotifiedSince(any()) } returns emptyList()
-        every { notifier.notify(any(), any(), any()) } returns true
+        every { notifier.notify(any(), any(), any(), any()) } returns true
     }
 
     /** Runs the worker for [alert], with [forecast] as what the use case currently detects. */
@@ -118,7 +118,7 @@ class AlertNotificationWorkerTest {
     @Test
     fun `the posted warning is the event it was scheduled for`() {
         val posted = slot<AlertWindow>()
-        every { notifier.notify(capture(posted), any(), any()) } returns true
+        every { notifier.notify(capture(posted), any(), any(), any()) } returns true
 
         assertEquals(ListenableWorker.Result.success(), runWorker(ahead))
         assertEquals(ahead, posted.captured)
@@ -166,40 +166,40 @@ class AlertNotificationWorkerTest {
         coEvery { notifiedAlertDao.getNotifiedSince(any()) } returns listOf(delivered)
 
         assertEquals(ListenableWorker.Result.success(), runWorker(ahead))
-        verify(exactly = 0) { notifier.notify(any(), any(), any()) }
+        verify(exactly = 0) { notifier.notify(any(), any(), any(), any()) }
         coVerify(exactly = 0) { notifiedAlertDao.insert(any()) }
     }
 
     @Test
     fun `an event no longer forecast is not posted`() {
         assertEquals(ListenableWorker.Result.success(), runWorker(ahead, forecast = emptyList()))
-        verify(exactly = 0) { notifier.notify(any(), any(), any()) }
+        verify(exactly = 0) { notifier.notify(any(), any(), any(), any()) }
     }
 
     @Test
     fun `an event still ahead is posted as ahead`() {
         runWorker(ahead)
 
-        verify(exactly = 1) { notifier.notify(any(), AlertPhase.AHEAD, any()) }
+        verify(exactly = 1) { notifier.notify(any(), AlertPhase.AHEAD, any(), any()) }
     }
 
     @Test
     fun `an event already under way is posted as under way`() {
         runWorker(underway)
 
-        verify(exactly = 1) { notifier.notify(any(), AlertPhase.UNDERWAY, any()) }
+        verify(exactly = 1) { notifier.notify(any(), AlertPhase.UNDERWAY, any(), any()) }
     }
 
     @Test
     fun `times are worded in the location's zone`() {
         runWorker(ahead)
 
-        verify(exactly = 1) { notifier.notify(any(), any(), LOCATION_ZONE) }
+        verify(exactly = 1) { notifier.notify(any(), any(), LOCATION_ZONE, any()) }
     }
 
     @Test
     fun `a warning the system refused is retried, not recorded`() {
-        every { notifier.notify(any(), any(), any()) } returns false
+        every { notifier.notify(any(), any(), any(), any()) } returns false
 
         assertEquals(ListenableWorker.Result.retry(), runWorker(ahead))
         coVerify(exactly = 0) { notifiedAlertDao.insert(any()) }

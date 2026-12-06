@@ -1,5 +1,6 @@
 package com.radami.migrainewatch.ui.screens.settings
 
+import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.data.preferences.AlertSensitivity
 import com.radami.migrainewatch.format.AppDateFormats
 import com.radami.migrainewatch.notifications.NotificationPermissionState
@@ -15,7 +16,9 @@ data class SettingsState(
     val permission: NotificationPermissionState = NotificationPermissionState.GRANTED,
     val totalEntries: Int = 0,
     /** The first logged day, or null while nothing is logged. */
-    val trackingSince: LocalDate? = null
+    val trackingSince: LocalDate? = null,
+    /** The saved location, shown with how it is kept up to date. */
+    val location: LocationData = LocationData()
 ) {
     /** The switch tracks delivery: on means an alert would actually arrive. */
     val alertsDelivering: Boolean

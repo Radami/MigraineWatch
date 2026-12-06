@@ -1,5 +1,15 @@
 package com.radami.migrainewatch.ui
 
+import kotlinx.coroutines.launch
+import com.radami.migrainewatch.ui.platform.rememberLocationAccessRequest
+import com.radami.migrainewatch.ui.platform.LocationAccessAsk
+import com.radami.migrainewatch.ui.components.LocationAccessDialog
+import com.radami.migrainewatch.logging.Logger
+import com.radami.migrainewatch.data.location.LocationUpkeepTrigger
+import com.radami.migrainewatch.data.location.LocationUpkeep
+import com.radami.migrainewatch.data.location.LocationTracking
+import com.radami.migrainewatch.coroutines.catchingFailures
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -8,6 +18,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.radami.migrainewatch.ui.navigation.AppNavigation
 import com.radami.migrainewatch.ui.navigation.Screen
 import com.radami.migrainewatch.ui.theme.MigraineWatchTheme
+
+private const val TAG = "MigraineWatchApp"
 
 /**
  * The whole app, the same on every platform: the theme, the dependencies every screen builds
@@ -40,6 +52,15 @@ private fun AppContent(
     // Nothing to draw until the settings load: guessing would flash the wrong first screen.
     val complete = onboardingComplete ?: return
 
+    val backgroundLocationAsk by viewModel.backgroundLocationAsk.collectAsStateWithLifecycle()
+    backgroundLocationAsk?.let { placeName ->
+        BackgroundLocationPrompt(
+            placeName = placeName,
+            onAnswered = viewModel::onBackgroundLocationAnswered,
+            locationUpkeep = dependencies.locationUpkeep
+        )
+    }
+
     AppNavigation(
         startDestination = if (complete) Screen.Today.route else Screen.Onboarding.route,
         locationZone = locationZone,
@@ -47,5 +68,32 @@ private fun AppContent(
         // it waits until there is an app to open.
         openTab = openTab.takeIf { complete },
         onTabOpened = onTabOpened
+    )
+}
+
+/**
+ * The one-time question for background location, put before the system's own prompt. Either
+ * answer is recorded; "Continue" then asks the system, and the permission is read again after.
+ */
+@Composable
+private fun BackgroundLocationPrompt(placeName: String, onAnswered: () -> Unit, locationUpkeep: LocationUpkeep) {
+    val scope = rememberCoroutineScope()
+    val requestAccess = rememberLocationAccessRequest(
+        onFinished = {
+            scope.launch {
+                catchingFailures { locationUpkeep.run(LocationUpkeepTrigger.AppOpened) }
+                    .onFailure { Logger.e(TAG, "Location upkeep failed", it) }
+            }
+        }
+    )
+
+    LocationAccessDialog(
+        tracking = LocationTracking.WhileOpen,
+        placeName = placeName,
+        onContinue = {
+            onAnswered()
+            requestAccess(LocationAccessAsk.FirstTime)
+        },
+        onDismiss = onAnswered
     )
 }

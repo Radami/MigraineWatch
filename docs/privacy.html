@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy policy — MigraineWatch</title>
-<meta name="description" content="How MigraineWatch handles your data: the symptom log stays on your device, and only your approximate coordinates and any place you search for are sent to the weather service.">
+<meta name="description" content="How MigraineWatch handles your data: the symptom log stays on your device; only your approximate coordinates and any place you search for leave it, to fetch the weather and name your location.">
 <meta name="theme-color" content="#2c2521">
 <link rel="stylesheet" href="styles.css">
 <link rel="icon" type="image/png" href="logo.png">
@@ -38,8 +38,8 @@
             MigraineWatch has no server and no user accounts. Everything you record —
             your symptom log, your settings, your location — is stored on your device.
             The only things that ever leave it are your approximate coordinates, sent to
-            a weather service to fetch a forecast, and a place name if you choose to
-            search for one. There is no advertising, no tracking, and
+            a weather service to fetch a forecast and to your phone's maker (Google or
+            Apple) to name the place, and a place name if you choose to search for one. There is no advertising, no tracking, and
             nothing is ever sold or shared for marketing.
         </p>
     </div>
@@ -57,8 +57,8 @@
                     <td>So you can review your history and see it against the weather. This is health information, and it is treated as the most sensitive thing the app holds.</td>
                 </tr>
                 <tr>
-                    <td><strong>Location</strong> — approximate coordinates, the place name, and the time zone</td>
-                    <td>To request the forecast for where you are and show event times in local time.</td>
+                    <td><strong>Location</strong> — approximate coordinates, the place name, the time zone, and when the app started using it</td>
+                    <td>To request the forecast for where you are, show event times in local time, and show you which place your warnings are for.</td>
                 </tr>
                 <tr>
                     <td><strong>Barometric pressure readings</strong> — past readings and the forecast for your location</td>
@@ -77,7 +77,7 @@
     </div>
 
     <h2>What leaves your device</h2>
-    <p>The app makes two kinds of network request, both to Open-Meteo:</p>
+    <p>The app makes these network requests:</p>
     <ul>
         <li>
             <strong>Forecast and historical pressure.</strong> Sends your latitude,
@@ -88,6 +88,16 @@
             <strong>City search.</strong> If you look up a place by name, the text you
             type is sent to <code>geocoding-api.open-meteo.com</code> to turn it into
             coordinates.
+        </li>
+        <li>
+            <strong>Naming your location.</strong> If you use your location rather than a
+            city you picked, the app asks your phone's built-in geocoder to name the place
+            ("Zurich, Switzerland") each time you move to a new one. The geocoder sends your
+            approximate coordinates to Google on Android, or to Apple on iOS. Their handling of
+            that is covered by
+            <a href="https://policies.google.com/privacy" rel="noopener">Google's</a> and
+            <a href="https://www.apple.com/legal/privacy/" rel="noopener">Apple's</a> privacy
+            policies.
         </li>
     </ul>
     <p>
@@ -121,7 +131,7 @@
     <h2>Permissions the app uses</h2>
 
     <p>
-        Two of these are put to you as a request you can refuse. The other two Android grants
+        Three of these are put to you as a request you can refuse. The other two Android grants
         automatically when the app is installed, with no prompt, because they cannot expose
         anything personal on their own.
     </p>
@@ -129,6 +139,7 @@
     <h3>Asked for, and refusable</h3>
     <ul>
         <li><strong>Approximate location</strong> — used only to work out which forecast to fetch. The app never requests precise location. You can decline it and enter a city by name instead.</li>
+        <li><strong>Location in the background</strong> ("Allow all the time") — asked only if you choose to use your location. It lets your phone tell the app when you have moved about 10&nbsp;km or more, even while the app is closed, so warnings follow you when you travel. It uses cell towers and Wi-Fi, not GPS. Nothing is recorded about where you have been: the app keeps only your current location. You can decline it; the app then updates your location only when you open it, and says so.</li>
         <li><strong>Notifications</strong> — to deliver the pressure warnings that are the point of the app. Declining it leaves everything else working.</li>
     </ul>
 

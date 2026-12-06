@@ -12,7 +12,8 @@ interface AlertDebugTools {
 
     /**
      * Posts a warning for [alert] straight away, ignoring lead time and notified history, with
-     * times in [zone]. Returns whether it reached the system, so a blocked post can say so.
+     * times in [zone] and named for [placeName], as a real warning is. Returns whether it
+     * reached the system, so a blocked post can say so.
      */
-    suspend fun postNow(alert: AlertWindow, phase: AlertPhase, zone: TimeZone): Boolean
+    suspend fun postNow(alert: AlertWindow, phase: AlertPhase, zone: TimeZone, placeName: String): Boolean
 }
