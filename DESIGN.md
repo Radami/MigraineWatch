@@ -41,7 +41,83 @@ on the device. The only network calls go to Open-Meteo's public, keyless endpoin
 
 ## 2. Architecture
 
-### 2.1 Modules
+### 2.1 Overview
+
+**Four inputs drive the app, and everything they feed runs on the device.** The screens and the
+background refresh are the only ways in. Both go through the shared domain and data layers, and
+warnings leave through a native queue as local notifications.
+
+```mermaid
+flowchart TB
+    subgraph inputs["Inputs"]
+        user(["User<br/>taps, settings, symptom logs"])
+        gps(["Device location<br/>Play Services / Core Location"])
+        meteo(["Open-Meteo<br/>forecast, archive, city search"])
+        sched(["OS scheduler<br/>WorkManager / BGAppRefreshTask"])
+    end
+
+    subgraph entry["Entry points"]
+        screens["<b>:ui</b> Screens + ViewModels<br/>Today, Pressure, Calendar,<br/>Settings, Onboarding"]
+        refresh["<b>app / iosApp</b><br/>Background refresh"]
+    end
+
+    subgraph domain[":shared domain"]
+        usecase["PressureAlertUseCase<br/>events in the forecast"]
+        monitor["AlertReconcileMonitor<br/>watches for changes"]
+        reconciler["AlertReconciler<br/>which warnings to queue"]
+    end
+
+    subgraph data[":shared data"]
+        prefs["UserPreferences<br/>DataStore"]
+        repo["PressureRepository"]
+        symptoms["SymptomRepository"]
+        db[("Room database<br/>readings, symptoms, sent warnings")]
+    end
+
+    subgraph outputs["Outputs"]
+        queue["<b>app / iosApp</b><br/>Warning queue<br/>WorkManager jobs / UN requests"]
+        notification(["Local notification"])
+    end
+
+    user --> screens
+    gps --> screens
+    meteo -->|city search| screens
+    meteo -->|hourly pressure| repo
+    sched --> refresh
+
+    screens -->|events, outlook| usecase
+    screens -->|location, sensitivity| prefs
+    screens -->|chart readings| repo
+    screens -->|log entries| symptoms
+    refresh -->|fetch| repo
+    refresh -->|reconcile| reconciler
+
+    monitor --> reconciler
+    reconciler --> usecase
+    usecase --> repo
+    reconciler -->|sent warnings| db
+
+    prefs -->|location changed| repo
+    prefs -.->|settings changed| monitor
+    repo -.->|new readings| monitor
+    repo --> db
+    symptoms --> db
+
+    reconciler --> queue
+    queue --> notification
+```
+
+Solid arrows are calls. Dotted arrows are changes the monitor watches for.
+
+| Input | Enters through | Feeds |
+|---|---|---|
+| User | Screens | Settings, symptom logs, what is shown |
+| Device location | Onboarding and Settings | The saved location |
+| Open-Meteo forecast and archive | `PressureRepository` | Stored hourly readings |
+| Open-Meteo city search | Onboarding and Settings | The saved location |
+| OS scheduler | Background refresh | A fetch, then a reconcile |
+
+### 2.2 Modules
 
 One Kotlin Multiplatform codebase serves Android and iOS. Only platform services are written per
 platform.
@@ -76,7 +152,7 @@ uses preferences and `NotifiedAlertDao` directly.
 The iOS framework (`MigraineWatchKit`) is built from `:ui` and re-exports `:shared`, so Swift
 sees both through one import.
 
-### 2.2 What is shared and what is native
+### 2.3 What is shared and what is native
 
 | Concern | Shared | Android | iOS |
 |---|---|---|---|
@@ -93,7 +169,7 @@ The rule: anything that *decides* lives in `shared`; anything that *talks to the
 platform adapter behind an interface. Adapters are named `Android<Interface>` /
 `Ios<Interface>`.
 
-### 2.3 Dependency wiring
+### 2.4 Dependency wiring
 
 Shared classes carry **no DI annotations** — they have plain constructors, because the same
 classes are wired by hand on iOS.
