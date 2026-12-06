@@ -3,6 +3,7 @@ package com.radami.migrainewatch.location
 import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -67,10 +68,14 @@ class LocationUpdateWorker @AssistedInject constructor(
         /** The newest fix replaces one still waiting: only where the device is now matters. */
         fun enqueue(workManager: WorkManager, position: DevicePosition) {
             val request = OneTimeWorkRequestBuilder<LocationUpdateWorker>()
-                .setInputData(workDataOf(KEY_LATITUDE to position.latitude, KEY_LONGITUDE to position.longitude))
+                .setInputData(inputOf(position))
                 .build()
 
             workManager.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
         }
+
+        /** The work's input for [position]; tests build the worker from it too. */
+        internal fun inputOf(position: DevicePosition): Data =
+            workDataOf(KEY_LATITUDE to position.latitude, KEY_LONGITUDE to position.longitude)
     }
 }
