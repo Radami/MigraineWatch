@@ -13,8 +13,10 @@ import com.radami.migrainewatch.domain.ReconcileResult
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -103,5 +105,24 @@ class PressureFetchWorkerTest {
         reconcileSucceeds()
 
         assertEquals(ListenableWorker.Result.success(), runWorker())
+    }
+
+    /** A bug that throws must not report a run that happened, or the app sits stale an hour. */
+    @Test
+    fun `an unexpected failure is retried`() {
+        coEvery { repository.refresh() } throws IllegalStateException("bug")
+
+        assertEquals(ListenableWorker.Result.retry(), runWorker())
+    }
+
+    /**
+     * WorkManager cancels a run it has stopped. Caught, the run would return retry() and carry
+     * on as if it had failed; it must end as cancelled instead.
+     */
+    @Test
+    fun `cancellation is not swallowed`() {
+        coEvery { repository.refresh() } throws CancellationException("stopped")
+
+        assertThrows(CancellationException::class.java) { runWorker() }
     }
 }
