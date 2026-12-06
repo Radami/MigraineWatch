@@ -160,6 +160,7 @@ android {
         // Sharing the directory is what makes "the debug build under another id" true.
         getByName(SANDBOX_BUILD_TYPE) {
             java.directories.add("src/debug/java")
+            kotlin.directories.add("src/debug/java")
             manifest.srcFile("src/debug/AndroidManifest.xml")
         }
     }
