@@ -862,6 +862,10 @@ versions, and renaming an enum constant must not change it.
 An unreadable direction becomes `null` and matches nothing. Announcing an event again is safer
 than silencing the wrong one.
 
+**Severity follows the same rule**, with wire names that match the spellings stored before:
+`"CLEAR"`, `"MILD"`, `"AURA"`, `"MIGRAINE"`. An unreadable severity fails loudly, naming the
+value: there is no honest stand-in for a user's own log entry.
+
 ### 5.4 Preferences
 
 Settings live in DataStore Preferences, in `user_prefs.preferences_pb` on both platforms. The app
@@ -1413,7 +1417,7 @@ iOS development always uses the live API.
 | A warning is recorded only once it reached the system | Otherwise a lost post is never retried | [§4.4](#44-android-check-at-fire-time) |
 | The notification switch never mirrors the permission | Otherwise one denial turns warnings off for good | [§4.6](#46-notification-permission-intent-vs-capability) |
 | An empty fetch is never written | It would wipe the stored series | [§5.2](#empty-responses-are-never-written) |
-| Directions are stored by wire name | Renaming an enum mustn't change stored data | [§5.3](#directions-are-stored-by-wire-name) |
+| Directions and severities are stored by wire name | Renaming an enum mustn't change stored data | [§5.3](#directions-are-stored-by-wire-name) |
 | Cancellation always propagates | A superseded fetch mustn't write | [§9](#9-error-handling) |
 | Dates and times use the location's zone, passed in | Days must turn at the place's midnight | [§6](#6-time-and-time-zones) |
 
@@ -1431,8 +1435,6 @@ iOS development always uses the live API.
 
 ### Bugs to fix
 
-- **`Severity` is stored by enum name**, and an unknown value throws on read. Safe only while no
-  constant is renamed or removed.
 - **Not all logging goes through `Logger`.** `AlertNotifier` and `WorkManagerAlertQueue` use
   `android.util.Log`, and `OnboardingViewModel` shows search and save errors without logging
   them.
