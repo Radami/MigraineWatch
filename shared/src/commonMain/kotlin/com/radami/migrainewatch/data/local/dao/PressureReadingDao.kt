@@ -6,22 +6,38 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import com.radami.migrainewatch.data.model.PressureReading
+import com.radami.migrainewatch.data.model.PressureReadingRow
+import com.radami.migrainewatch.data.model.ReadingPlace
+import com.radami.migrainewatch.data.model.toRow
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Instant
 
+/** The columns a [PressureReading] is read from: a row without its place. */
+private const val READING_COLUMNS = "dateTime, pressureMsl, surfacePressure, fetchedDateTime"
+
+/** Every query below is for one place; this is how each one picks it. */
+private const val AT_PLACE = "latitude = :latitude AND longitude = :longitude"
+
+/**
+ * Every read and write names the place it is for. Readings for other places stay in the table
+ * untouched, so a fetch that finishes after a move can't leak into the new place's series.
+ */
 @Dao
 interface PressureReadingDao {
 
     // REPLACE so a refresh rewrites every hour it fetched, keeping the stored series from
     // a single fetch. IGNORE let stale rows from earlier runs survive and mix with fresh data.
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertHistorical(readings: List<PressureReading>)
+    suspend fun insertRows(rows: List<PressureReadingRow>)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertForecast(readings: List<PressureReading>)
+    suspend fun insertHistorical(place: ReadingPlace, readings: List<PressureReading>) =
+        insertRows(readings.map { it.toRow(place) })
 
-    @Query("DELETE FROM pressure_readings WHERE dateTime >= :from")
-    suspend fun deleteForecast(from: Instant)
+    @Query("DELETE FROM pressure_readings WHERE $AT_PLACE AND dateTime >= :from")
+    suspend fun deleteForecast(latitude: Double, longitude: Double, from: Instant)
+
+    @Query("DELETE FROM pressure_readings WHERE $AT_PLACE")
+    suspend fun deletePlace(latitude: Double, longitude: Double)
 
     /**
      * Writes one fetch's whole series at once: history, then forecast from [forecastFrom] on.
@@ -30,42 +46,65 @@ interface PressureReadingDao {
      */
     @Transaction
     suspend fun replaceSeries(
+        place: ReadingPlace,
         historical: List<PressureReading>,
         forecastFrom: Instant,
         forecast: List<PressureReading>
     ) {
-        insertHistorical(historical)
-        deleteForecast(forecastFrom)
-        insertForecast(forecast)
+        insertHistorical(place, historical)
+        deleteForecast(place.latitude, place.longitude, forecastFrom)
+        insertRows(forecast.map { it.toRow(place) })
     }
 
-    @Query("DELETE FROM pressure_readings")
-    suspend fun deleteAllReadings()
-
     /**
-     * Replaces the stored series outright, history included, for a fetch describing a new place.
-     * [replaceSeries]'s REPLACE-based overwrite only works when old and new rows share
-     * timestamps, which a timezone change can break (e.g. Berlin to Kathmandu's 45-min offset).
+     * Replaces [place]'s rows outright, history included. [replaceSeries] overwrites by hour,
+     * which only works when old and new rows share an hour grid; rows fetched before the
+     * place's zone was known may not (Kathmandu is 45 minutes off any whole-hour grid).
      */
     @Transaction
-    suspend fun replaceAllReadings(
+    suspend fun replacePlace(
+        place: ReadingPlace,
         historical: List<PressureReading>,
         forecast: List<PressureReading>
     ) {
-        deleteAllReadings()
-        insertHistorical(historical)
-        insertForecast(forecast)
+        deletePlace(place.latitude, place.longitude)
+        insertRows((historical + forecast).map { it.toRow(place) })
     }
 
-    @Query("SELECT * FROM pressure_readings WHERE dateTime BETWEEN :from AND :to ORDER BY dateTime ASC")
-    fun getReadingsInRange(from: Instant, to: Instant): Flow<List<PressureReading>>
+    /** Hands the rows stored before readings carried a place to [place]. See [ReadingPlace.Unassigned]. */
+    @Query("UPDATE pressure_readings SET latitude = :latitude, longitude = :longitude WHERE latitude = 0 AND longitude = 0")
+    suspend fun claimUnassigned(latitude: Double, longitude: Double)
 
-    @Query("SELECT * FROM pressure_readings WHERE dateTime < :now ORDER BY dateTime DESC LIMIT 1")
-    suspend fun getLatestHistorical(now: Instant): PressureReading?
+    /**
+     * Deletes every place other than the current one whose newest fetch is older than [cutoff].
+     * A place is fetched hourly while it's current, so its newest fetch is when the user left it.
+     */
+    @Query(
+        """
+        DELETE FROM pressure_readings
+        WHERE NOT ($AT_PLACE)
+          AND (
+            SELECT MAX(newest.fetchedDateTime) FROM pressure_readings AS newest
+            WHERE newest.latitude = pressure_readings.latitude
+              AND newest.longitude = pressure_readings.longitude
+          ) < :cutoff
+        """
+    )
+    suspend fun deletePlacesLeftBefore(latitude: Double, longitude: Double, cutoff: Instant)
 
-    @Query("SELECT fetchedDateTime FROM pressure_readings WHERE dateTime >= :now ORDER BY dateTime ASC LIMIT 1")
-    suspend fun getLatestForecastFetchTime(now: Instant): Instant?
+    @Query("SELECT $READING_COLUMNS FROM pressure_readings WHERE $AT_PLACE AND dateTime BETWEEN :from AND :to ORDER BY dateTime ASC")
+    fun getReadingsInRange(latitude: Double, longitude: Double, from: Instant, to: Instant): Flow<List<PressureReading>>
 
-    @Query("SELECT * FROM pressure_readings ORDER BY dateTime ASC")
-    fun getAllReadings(): Flow<List<PressureReading>>
+    @Query("SELECT $READING_COLUMNS FROM pressure_readings WHERE $AT_PLACE AND dateTime < :now ORDER BY dateTime DESC LIMIT 1")
+    suspend fun getLatestHistorical(latitude: Double, longitude: Double, now: Instant): PressureReading?
+
+    @Query("SELECT fetchedDateTime FROM pressure_readings WHERE $AT_PLACE AND dateTime >= :now ORDER BY dateTime ASC LIMIT 1")
+    suspend fun getLatestForecastFetchTime(latitude: Double, longitude: Double, now: Instant): Instant?
+
+    @Query("SELECT $READING_COLUMNS FROM pressure_readings WHERE $AT_PLACE ORDER BY dateTime ASC")
+    fun getAllReadings(latitude: Double, longitude: Double): Flow<List<PressureReading>>
+
+    /** Every row, place included; for tests of what is stored where. */
+    @Query("SELECT * FROM pressure_readings ORDER BY latitude, longitude, dateTime")
+    suspend fun getAllRows(): List<PressureReadingRow>
 }

@@ -10,20 +10,20 @@ import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
 import com.radami.migrainewatch.data.local.dao.PressureReadingDao
 import com.radami.migrainewatch.data.local.dao.SymptomEntryDao
 import com.radami.migrainewatch.data.model.NotifiedAlert
-import com.radami.migrainewatch.data.model.PressureReading
+import com.radami.migrainewatch.data.model.PressureReadingRow
 import com.radami.migrainewatch.data.model.SymptomEntry
 
 /**
  * Bump on every schema change, and add both the matching migration and its test. The exported
  * schema for the previous version is what makes that possible, so it is committed alongside.
  */
-const val DATABASE_VERSION = 3
+const val DATABASE_VERSION = 4
 
 /** The file existing installs keep their data in. */
 const val DATABASE_NAME = "migraine_watch.db"
 
 @Database(
-    entities = [PressureReading::class, SymptomEntry::class, NotifiedAlert::class],
+    entities = [PressureReadingRow::class, SymptomEntry::class, NotifiedAlert::class],
     version = DATABASE_VERSION,
     exportSchema = true
 )
@@ -51,6 +51,6 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
  */
 fun buildAppDatabase(builder: RoomDatabase.Builder<AppDatabase>, driver: SQLiteDriver): AppDatabase =
     builder
-        .addMigrations(MIGRATION_2_3)
+        .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
         .setDriver(driver)
         .build()
