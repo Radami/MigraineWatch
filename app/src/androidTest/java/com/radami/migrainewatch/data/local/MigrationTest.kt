@@ -4,7 +4,9 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.radami.migrainewatch.data.model.ReadingPlace
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -72,6 +74,50 @@ class MigrationTest {
                 assertTrue(row.step())
                 assertEquals(startMillis, row.getLong(0))
                 assertEquals(startMillis, row.getLong(1))
+            }
+        }
+    }
+
+    /**
+     * Every stored reading must survive the table rebuild, values intact, marked unassigned so
+     * the repository can claim them for the saved location. Losing them would lose history older
+     * than the forecast's 30 days for good.
+     */
+    @Test
+    fun migration3To4_keepsEveryReadingAsUnassigned() {
+        val readingMillis = 1_780_000_000_000L
+        val fetchedMillis = 1_780_000_360_000L
+        val pressureMsl = 1013.5
+        val surfacePressure = 1001.25
+
+        helper.createDatabase(3).use { connection ->
+            connection.prepare(
+                "INSERT INTO pressure_readings " +
+                    "(dateTime, pressureMsl, surfacePressure, fetchedDateTime) " +
+                    "VALUES (?, ?, ?, ?)"
+            ).use { insert ->
+                insert.bindLong(1, readingMillis)
+                insert.bindDouble(2, pressureMsl)
+                insert.bindDouble(3, surfacePressure)
+                insert.bindLong(4, fetchedMillis)
+                insert.step()
+            }
+        }
+
+        // Also validates the rebuilt table against the exported v4 schema, primary key included.
+        helper.runMigrationsAndValidate(4, listOf(MIGRATION_3_4)).use { migrated ->
+            migrated.prepare(
+                "SELECT latitude, longitude, dateTime, pressureMsl, surfacePressure, fetchedDateTime " +
+                    "FROM pressure_readings"
+            ).use { row ->
+                assertTrue(row.step())
+                assertEquals(ReadingPlace.Unassigned.latitude, row.getDouble(0), 0.0)
+                assertEquals(ReadingPlace.Unassigned.longitude, row.getDouble(1), 0.0)
+                assertEquals(readingMillis, row.getLong(2))
+                assertEquals(pressureMsl, row.getDouble(3), 0.0)
+                assertEquals(surfacePressure, row.getDouble(4), 0.0)
+                assertEquals(fetchedMillis, row.getLong(5))
+                assertFalse("More rows than were stored", row.step())
             }
         }
     }

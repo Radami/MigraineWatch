@@ -24,6 +24,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -150,6 +151,8 @@ class PressureRepositoryAtomicityTest {
         val emissions = Collections.synchronizedList(mutableListOf<List<PressureReading>>())
         val collector = launch(Dispatchers.IO) {
             dao.getReadingsInRange(
+                LOCATION.lat,
+                LOCATION.lon,
                 start.minus(SERIES_HOURS, ChronoUnit.HOURS).toKotlinInstant(),
                 start.plus(SERIES_HOURS, ChronoUnit.HOURS).toKotlinInstant()
             ).collect { emissions.add(it) }
@@ -206,17 +209,19 @@ class PressureRepositoryAtomicityTest {
     }
 
     /**
-     * Same guarantee for a move: the replacement clears the whole table first, so a torn write
-     * here strips the series under a live screen. One move is enough (unlike the refresh test)
-     * since this window is far wider — a broken transaction was caught 3/3 runs.
+     * A move no longer touches the old place's rows: readings carry their place, so the new
+     * series is written beside the old one. The old place's series must stay whole throughout,
+     * so coming back reuses it.
      */
     @Test
-    fun movingNeverPublishesAnEmptySeries() = runBlocking {
+    fun movingLeavesTheOldPlacesSeriesWhole() = runBlocking {
         repository.refresh()
 
         val emissions = Collections.synchronizedList(mutableListOf<List<PressureReading>>())
         val collector = launch(Dispatchers.IO) {
             dao.getReadingsInRange(
+                LOCATION.lat,
+                LOCATION.lon,
                 start.minus(SERIES_HOURS, ChronoUnit.HOURS).toKotlinInstant(),
                 start.plus(SERIES_HOURS, ChronoUnit.HOURS).toKotlinInstant()
             ).collect { emissions.add(it) }
@@ -229,7 +234,8 @@ class PressureRepositoryAtomicityTest {
 
         assertNoneTorn(emissions)
 
-        // And the moves did land, so the window was not watching a table nothing happened to.
-        assertTrue("No move ever reached the database", emissions.isNotEmpty())
+        // And the move did land, beside the old series rather than over it.
+        val movedTo = dao.getAllReadings(MOVED_TO.lat, MOVED_TO.lon).first()
+        assertTrue("No move ever reached the database", movedTo.isNotEmpty())
     }
 }

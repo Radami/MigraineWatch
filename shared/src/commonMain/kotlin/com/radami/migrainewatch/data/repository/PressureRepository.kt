@@ -3,6 +3,7 @@ package com.radami.migrainewatch.data.repository
 import com.radami.migrainewatch.coroutines.catchingFailures
 import com.radami.migrainewatch.data.local.dao.PressureReadingDao
 import com.radami.migrainewatch.data.model.PressureReading
+import com.radami.migrainewatch.data.model.ReadingPlace
 import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.data.preferences.SettingsOrigin
 import com.radami.migrainewatch.data.preferences.UserPreferences
@@ -17,14 +18,18 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -39,11 +44,14 @@ import kotlin.time.Instant
 /** What a fetch does with the readings already stored. */
 private enum class RefreshMode {
 
-    /** Keeps the stored history and replaces the forecast. Every ordinary refresh. */
+    /** Keeps the place's stored history and replaces its forecast. Every ordinary refresh. */
     KeepHistory,
 
-    /** Discards the lot first: what is stored describes a place the user has left. */
-    ReplaceEverything
+    /**
+     * Replaces the place's rows outright. Used while the place's zone isn't known: rows
+     * fetched before may sit on another hour grid, and would interleave with these for good.
+     */
+    ReplacePlace
 }
 
 /**
@@ -75,11 +83,11 @@ enum class RefreshState {
     Failed
 }
 
-/**
- * What the stored series depends on. The location name is just a display label,
- * so renaming it alone shouldn't trigger a refetch; lat/lon/timezone should.
- */
-private data class SeriesLocation(val lat: Double, val lon: Double, val timezone: String)
+/** A fetch in progress, and the place it is writing for. */
+private data class RunningFetch(val place: ReadingPlace?, val result: Deferred<RefreshState>)
+
+/** Where a location's readings are stored. */
+private fun LocationData.place(): ReadingPlace = ReadingPlace(latitude = lat, longitude = lon)
 
 private const val TAG = "PressureRepo"
 
@@ -98,6 +106,13 @@ private const val FORECAST_FRESHNESS_HOURS = 1L
 /** Asks Open-Meteo to resolve the zone from the coordinates; the response names the result. */
 private const val AUTO_TIMEZONE = "auto"
 
+/**
+ * How long readings for a place the user has left are kept. Long enough that a trip and back
+ * reuses the home series; short enough that a GPS location following the user doesn't pile up
+ * a place per trip forever.
+ */
+private const val PLACE_RETENTION_DAYS = 90L
+
 class PressureRepository(
     private val dao: PressureReadingDao,
     private val forecastApi: OpenMeteoApi,
@@ -110,7 +125,7 @@ class PressureRepository(
     private val refreshMutex = Mutex()
 
     /** The refresh in progress, or null when none is. Read and replaced under [refreshMutex]. */
-    private var inFlight: Deferred<RefreshState>? = null
+    private var inFlight: RunningFetch? = null
 
     private val _refreshState = MutableStateFlow(RefreshState.InFlight)
 
@@ -121,29 +136,64 @@ class PressureRepository(
      */
     val refreshState: StateFlow<RefreshState> = _refreshState.asStateFlow()
 
+    /**
+     * Claims the rows stored before readings carried a place, before anything reads or writes
+     * them. Every read and fetch waits on it; it never fails, so none of them can hang on it.
+     */
+    private val claimed: Deferred<Unit> = scope.async { claimUnassignedRows() }
+
     init {
         observeLocationChanges()
     }
 
+    /**
+     * The saved location's readings in [from]..[to]. Follows the location: after a move it
+     * switches to the new place's rows, which may be none until its first fetch lands.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun getReadingsInRange(from: Instant, to: Instant): Flow<List<PressureReading>> =
-        dao.getReadingsInRange(from, to)
+        currentPlace().flatMapLatest { place ->
+            dao.getReadingsInRange(place.latitude, place.longitude, from, to)
+        }
 
     /**
-     * Fetches the current series and stores it, or joins the fetch already running.
-     * Callers overlap by design, so joining avoids races between concurrent fetches.
-     * Runs in [scope], not the caller's, so a closed screen can't cancel others waiting on it.
+     * The place whose readings are shown. Defaults standing in for an unreadable store are
+     * skipped, so a failed read doesn't blank the screens.
      */
-    suspend fun refresh(): RefreshState = fetch(RefreshMode.KeepHistory)
+    private fun currentPlace(): Flow<ReadingPlace> = flow {
+        claimed.await()
+        emitAll(
+            prefs.settings
+                .filter { it.origin == SettingsOrigin.STORED }
+                .map { it.location.place() }
+        )
+    }.distinctUntilChanged()
 
-    private suspend fun fetch(mode: RefreshMode): RefreshState {
+    /**
+     * Fetches the saved location's series and stores it, or joins the fetch already running
+     * for that place. Callers overlap by design, so joining avoids races between concurrent
+     * fetches. Runs in [scope], not the caller's, so a closed screen can't cancel others
+     * waiting on it.
+     */
+    suspend fun refresh(): RefreshState {
+        claimed.await()
+
+        // Null when the store can't be read; the fetch then reports Failed, as any failure.
+        val location = catchingFailures { prefs.settings.first().location }
+            .onFailure { Logger.e(TAG, "Could not read the stored location", it) }
+            .getOrNull()
+
         val running = refreshMutex.withLock {
-            // On a location change, wait for the old fetch to fully cancel rather than just
-            // signal it, so it can't sneak in a write with stale readings afterwards.
-            if (mode == RefreshMode.ReplaceEverything) {
-                inFlight?.cancelAndJoin()
+            // A fetch for another place is superseded. Its writes are harmless, since they
+            // land under its own place, but its outcome must not be published over this one's.
+            val current = inFlight
+            if (current != null && current.place != location?.place()) {
+                current.result.cancelAndJoin()
                 inFlight = null
             }
-            inFlight?.takeIf { it.isActive } ?: startFetch(mode).also { inFlight = it }
+
+            inFlight?.result?.takeIf { it.isActive }
+                ?: startFetch(location).also { inFlight = RunningFetch(location?.place(), it) }
         }
 
         return try {
@@ -161,15 +211,32 @@ class PressureRepository(
      * Publishes [RefreshState.InFlight] before dispatching so a state read right after can't
      * see a previous fetch's stale result. A cancelled fetch publishes nothing.
      */
-    private fun startFetch(mode: RefreshMode): Deferred<RefreshState> {
+    private fun startFetch(location: LocationData?): Deferred<RefreshState> {
         _refreshState.value = RefreshState.InFlight
-        return scope.async { fetchAndStore(mode).also { _refreshState.value = it } }
+        return scope.async { fetchAndStore(location).also { _refreshState.value = it } }
     }
 
     /**
-     * Refetches whenever the stored location changes, including the first one at onboarding.
-     * Lives here rather than in whoever writes the location, since owning the stored
-     * series means owning the reaction to it changing.
+     * Hands the rows stored before readings carried a place to the saved location; see
+     * [ReadingPlace.Unassigned]. Skipped while the store can't be read or no location is set,
+     * leaving them for the next start. Logged, never thrown: every read waits on this.
+     */
+    private suspend fun claimUnassignedRows() {
+        catchingFailures {
+            val settings = prefs.settings.first()
+            if (settings.origin != SettingsOrigin.STORED) return@catchingFailures
+
+            val place = settings.location.place()
+            if (place == ReadingPlace.Unassigned) return@catchingFailures
+
+            dao.claimUnassigned(place.latitude, place.longitude)
+        }.onFailure { Logger.e(TAG, "Could not claim the readings stored before places", it) }
+    }
+
+    /**
+     * Fetches as soon as the saved location moves, including the first one at onboarding.
+     * Only a head start: a move this doesn't see, such as one saved before this process
+     * started, is still fetched by the next refresh, which always reads the saved location.
      */
     private fun observeLocationChanges() {
         scope.launch {
@@ -177,14 +244,16 @@ class PressureRepository(
                 // Defaults standing in for an unreadable store are not a location. Skipped
                 // before the change check, so the real location coming back isn't a move.
                 .filter { it.origin == SettingsOrigin.STORED }
-                .map { SeriesLocation(it.location.lat, it.location.lon, it.location.timezone) }
+                // The place only: a name or a newly resolved zone doesn't change which
+                // readings belong to it.
+                .map { it.location.place() }
                 .distinctUntilChanged()
-                // The location active at startup is where the stored data already is.
+                // The location active at startup is fetched by the usual refreshes.
                 .drop(1)
-                // Filters out zero/zero (no location set): there is nothing to fetch for.
-                // Placed after drop(1) so onboarding's first real location still counts.
-                .filter { it.lat != 0.0 || it.lon != 0.0 }
-                .collect { fetch(RefreshMode.ReplaceEverything) }
+                // No location set: there is nothing to fetch for. Placed after drop(1) so
+                // onboarding's first real location still counts.
+                .filter { it != ReadingPlace.Unassigned }
+                .collect { refresh() }
         }
     }
 
@@ -193,18 +262,17 @@ class PressureRepository(
      * Reports failure instead of throwing: a throw here would kill the location collector,
      * silently breaking future refreshes. Cancellation still propagates; see [catchingFailures].
      */
-    private suspend fun fetchAndStore(mode: RefreshMode): RefreshState {
-        val loc = catchingFailures { prefs.settings.first().location }
-            .onFailure { Logger.e(TAG, "Could not read the stored location", it) }
-            .getOrElse { return RefreshState.Failed }
+    private suspend fun fetchAndStore(location: LocationData?): RefreshState {
+        val loc = location ?: return RefreshState.Failed
 
-        if (loc.lat == 0.0 && loc.lon == 0.0) {
+        if (loc.place() == ReadingPlace.Unassigned) {
             Logger.w(TAG, "Refresh skipped: No location set")
             return RefreshState.NoLocation
         }
 
         // An unknown zone is requested as "auto"; storeForecast keeps the one that comes back.
         val requestZone = loc.knownZone?.id ?: AUTO_TIMEZONE
+        val mode = if (loc.knownZone == null) RefreshMode.ReplacePlace else RefreshMode.KeepHistory
         val now = Clock.System.now()
         Logger.d(TAG, "Refreshing data for ${loc.name} at ${loc.lat},${loc.lon} in $requestZone")
 
@@ -215,18 +283,37 @@ class PressureRepository(
                 .onFailure { Logger.e(TAG, "Archive fetch failed", it) }
         }
 
-        return catchingFailures { storeForecast(mode, loc, requestZone, now) }
+        val outcome = catchingFailures { storeForecast(mode, loc, requestZone, now) }
             .onFailure { Logger.e(TAG, "Forecast fetch failed", it) }
             .getOrElse { RefreshState.Failed }
+
+        // Own catch, not part of the outcome: the series is stored either way, and the next
+        // refresh prunes again. Only after a store, so a place is never pruned while offline.
+        if (outcome == RefreshState.Updated) {
+            catchingFailures { pruneLeftPlaces(loc.place(), now) }
+                .onFailure { Logger.e(TAG, "Could not prune readings for places left behind", it) }
+        }
+
+        return outcome
+    }
+
+    /** Deletes the readings of places left more than [PLACE_RETENTION_DAYS] ago. */
+    private suspend fun pruneLeftPlaces(current: ReadingPlace, now: Instant) {
+        dao.deletePlacesLeftBefore(
+            latitude = current.latitude,
+            longitude = current.longitude,
+            cutoff = now - PLACE_RETENTION_DAYS.days
+        )
     }
 
     /**
-     * Fetches history older than the forecast endpoint covers, when a gap exists.
-     * Never called on a location move: old history belongs to the old place and
-     * gets replaced anyway, so the new location just keeps its 30 forecast days.
+     * Fetches history older than the forecast endpoint covers, when the place has a gap. A
+     * place fetched for the first time has no history at all, and gets [INITIAL_BACKFILL_DAYS].
+     * Not called while the zone is unknown: the store that follows replaces the place's rows.
      */
     private suspend fun gapFillIfNeeded(loc: LocationData, requestZone: String, now: Instant) {
-        val lastHistorical = dao.getLatestHistorical(now)
+        val place = loc.place()
+        val lastHistorical = dao.getLatestHistorical(place.latitude, place.longitude, now)
         val historyStart = now - FORECAST_HISTORY_DAYS.days
         if (lastHistorical != null && lastHistorical.dateTime >= historyStart) return
 
@@ -248,7 +335,7 @@ class PressureRepository(
         val historical = parseResponse(response, fetchedAt).filter { it.dateTime < now }
 
         Logger.d(TAG, "Inserting ${historical.size} historical readings from archive")
-        dao.insertHistorical(historical)
+        dao.insertHistorical(place, historical)
     }
 
     /** The regular fetch: past_days=30 plus the 7-day forecast, stored as one write. */
@@ -268,7 +355,7 @@ class PressureRepository(
         val readings = parseResponse(response, fetchedAt)
 
         // Not written: both write paths clear what they replace first, so an empty response
-        // would wipe the forecast (or the whole table on a move) instead of just updating it.
+        // would wipe the forecast (or the place's whole series) instead of just updating it.
         if (readings.isEmpty()) {
             Logger.w(TAG, "Forecast response carried no readings; leaving the stored series alone")
             return RefreshState.NoReadings
@@ -285,19 +372,19 @@ class PressureRepository(
 
         // One transaction either way: the screens observe this table, and a series briefly
         // emptied and not yet rewritten reads to them as one that never arrived.
+        val place = loc.place()
         when (mode) {
             RefreshMode.KeepHistory ->
-                dao.replaceSeries(historical = historical, forecastFrom = now, forecast = forecast)
+                dao.replaceSeries(place, historical = historical, forecastFrom = now, forecast = forecast)
 
-            RefreshMode.ReplaceEverything ->
-                dao.replaceAllReadings(historical = historical, forecast = forecast)
+            RefreshMode.ReplacePlace ->
+                dao.replacePlace(place, historical = historical, forecast = forecast)
         }
 
-        // A location saved without a zone takes the one Open-Meteo resolved for it. That
-        // changes the stored location, so the move-watcher refetches once from scratch: rows
-        // fetched under the old "UTC" request sit on another hour grid wherever the offset
-        // isn't whole hours, and would otherwise interleave with these for good. Own catch, as
-        // for the archive: the series is stored either way, and the next refresh tries again.
+        // A location saved without a zone takes the one Open-Meteo resolved for it. These rows
+        // were requested with "auto", so they already sit on that zone's hour grid, and nothing
+        // needs refetching. Own catch, as for the archive: the series is stored either way, and
+        // the next refresh tries again.
         if (loc.knownZone == null && response.timezone.isNotBlank()) {
             catchingFailures { prefs.adoptTimezone(loc, response.timezone) }
                 .onFailure { Logger.e(TAG, "Could not store the resolved timezone", it) }
@@ -308,8 +395,11 @@ class PressureRepository(
 
     /** No dispatcher of its own: Room already runs suspending queries on its own executor. */
     suspend fun isForecastStale(): Boolean {
+        claimed.await()
+
+        val place = prefs.settings.first().location.place()
         val now = Clock.System.now()
-        val fetchedAt = dao.getLatestForecastFetchTime(now) ?: return true
+        val fetchedAt = dao.getLatestForecastFetchTime(place.latitude, place.longitude, now) ?: return true
         return fetchedAt < now - FORECAST_FRESHNESS_HOURS.hours
     }
 
