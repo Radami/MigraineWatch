@@ -1155,19 +1155,40 @@ enum class LocationTracking {
 }
 ```
 
-| Tracking | How the location updates | Header line |
+| Tracking | How the location updates | Status line |
 |---|---|---|
-| `Following` | The system wakes the app on moves | From your location · since Sat 5 Dec, 09:10 |
-| `WhileOpen` | Each time the app opens | Updates only when you open the app · since Sat 5 Dec, 09:10 |
-| `Off` | Never; the last location stays | Location is off · using this since Sat 5 Dec, 09:10 |
+| `Following` | The system wakes the app on moves | From your location |
+| `WhileOpen` | Each time the app opens | Updates only when you open the app |
+| `Off` | Never; the last location stays | Location is off |
 | (chosen city) | Never; the user picked it | Chosen city |
 
 `WhileOpen` and `Off` draw their line as a warning. Tapping it explains the problem and asks
-again, or opens the app's page in Settings once the system won't ask any more. The line sits
-under the location's name on Today, Pressure and Settings (`LocationHeader`).
+again, or opens the app's page in Settings once the system won't ask any more.
 
-"Since" is when the app arrived at this place (`LocationData.since`), not when it last looked.
-A fix that hasn't moved writes nothing.
+**The status line always shows in Settings, and on Today and Pressure only when it is red.**
+A line that only says all is well, on every screen, repeats Settings; a problem is worth
+showing wherever the user looks. Each screen picks this with `LocationStatusDisplay`:
+
+```kotlin
+enum class LocationStatusDisplay {
+    Always,        // Settings: every state, red when there is a problem, and the time
+    ProblemsOnly,  // Today and Pressure: only WhileOpen and Off, for a GPS location
+}
+```
+
+Settings adds the time of the last location change on a second line, from
+`formatLastLocationChange`. A line of its own means a narrow screen never breaks it mid-phrase.
+
+| Location | Settings | Today and Pressure |
+|---|---|---|
+| GPS, `Following` | From your location<br>Last location change Sat 5 Dec, 09:10 | nothing |
+| GPS, `WhileOpen` | Updates only when you open the app (red)<br>Last location change … | Updates only when you open the app (red) |
+| GPS, `Off` | Location is off (red)<br>Last location change … | Location is off (red) |
+| Chosen city | Chosen city | nothing |
+
+The time is when the app arrived at this place (`LocationData.since`), not when it last
+looked. A fix that hasn't moved writes nothing. Installs that saved the location before the
+time was recorded show no second line.
 
 #### `LocationUpkeep` — one run per open and per background run
 
@@ -1185,7 +1206,7 @@ class LocationUpkeep(
 ```
 
 A system prompt pauses the screen, so screens showing the tracking call `refreshTracking()` on
-resume. Without it, granting location in onboarding would leave the header on "Location is
+resume. Without it, granting location in onboarding would leave the status line on "Location is
 off", the value read at launch, until the next open.
 
 Each run:
@@ -1260,11 +1281,11 @@ Zurich, Switzerland · Starts Monday 21:00
 who turns location off on purpose would read a notification as nagging. Settings shows it the
 way it shows blocked notifications: a red card under the location, with the fix.
 
-| Tracking | Header line (Today, Pressure, Settings) | Settings card | Button |
+| Tracking | Status line in Settings | Settings card | Button |
 |---|---|---|---|
-| `Following` | "From your location · since …" | none | — |
-| `WhileOpen` | "Updates only when you open the app · since …", red | "Your location only updates when you open the app…" | Allow |
-| `Off` | "Location is off · using this since …", red | "Location is off, so warnings stay for Berlin…" | Turn on |
+| `Following` | "From your location" | none | — |
+| `WhileOpen` | "Updates only when you open the app", red | "Your location only updates when you open the app…" | Allow |
+| `Off` | "Location is off", red | "Location is off, so warnings stay for Berlin…" | Turn on |
 | Chosen city | "Chosen city" | none | — |
 
 The red line and the button do the same thing: the explanation Google Play requires, then the
@@ -1276,8 +1297,8 @@ again and follows if it now may.
 **"Use my location" asks for background location once, as part of the same choice.** The app
 root shows the question when a GPS location is saved, tracking isn't `Following`, and
 `backgroundLocationAsked` is false. That covers a new user right after onboarding and an
-existing GPS user on their next open. Either answer sets the flag; later problems show in the
-header and in Settings instead (above).
+existing GPS user on their next open. Either answer sets the flag; later problems show in
+the red status line and in Settings instead (above).
 
 On Android 11 and later, Google Play requires this explanation before the request. Both
 versions of it, "Location is off" too, say the location is checked in the background, even when

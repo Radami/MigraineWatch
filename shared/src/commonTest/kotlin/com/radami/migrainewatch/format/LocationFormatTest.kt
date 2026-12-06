@@ -29,23 +29,28 @@ class LocationFormatTest {
     }
 
     @Test
-    fun followingSaysSinceWhenInTheLocationsZone() =
-        assertEquals("From your location · since Sat 5 Dec, 09:10", formatLocationStatus(BERLIN_GPS, LocationTracking.Following))
+    fun followingSaysSo() =
+        assertEquals("From your location", formatLocationStatus(BERLIN_GPS, LocationTracking.Following))
 
     @Test
     fun whileOpenSaysItOnlyUpdatesOnOpen() =
-        assertEquals(
-            "Updates only when you open the app · since Sat 5 Dec, 09:10",
-            formatLocationStatus(BERLIN_GPS, LocationTracking.WhileOpen)
-        )
+        assertEquals("Updates only when you open the app", formatLocationStatus(BERLIN_GPS, LocationTracking.WhileOpen))
 
     @Test
-    fun offSaysTheOldPlaceIsStillInUse() =
-        assertEquals("Location is off · using this since Sat 5 Dec, 09:10", formatLocationStatus(BERLIN_GPS, LocationTracking.Off))
+    fun offSaysSo() =
+        assertEquals("Location is off", formatLocationStatus(BERLIN_GPS, LocationTracking.Off))
 
     @Test
-    fun aLocationSavedBeforeTimesWereKeptShowsNoTime() =
-        assertEquals("From your location", formatLocationStatus(BERLIN_GPS.copy(since = null), LocationTracking.Following))
+    fun theLastLocationChangeIsInTheLocationsZone() =
+        assertEquals("Last location change Sat 5 Dec, 09:10", formatLastLocationChange(BERLIN_GPS))
+
+    @Test
+    fun aLocationSavedBeforeTimesWereKeptHasNoLastChange() =
+        assertNull(formatLastLocationChange(BERLIN_GPS.copy(since = null)))
+
+    @Test
+    fun aChosenCityHasNoLastChange() =
+        assertNull(formatLastLocationChange(ZURICH_CHOSEN))
 
     @Test
     fun aChosenCitySaysSoWhateverTheTracking() {
