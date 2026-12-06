@@ -1,0 +1,50 @@
+package com.radami.migrainewatch.format
+
+import com.radami.migrainewatch.data.location.LocationTracking
+import com.radami.migrainewatch.data.preferences.LocationData
+
+/** Joins the parts of a one-line label, as everywhere else in the app. */
+private const val SEPARATOR = " · "
+
+private const val CHOSEN_CITY = "Chosen city"
+private const val FOLLOWING = "From your location"
+private const val WHILE_OPEN = "Updates only when you open the app"
+private const val OFF = "Location is off"
+
+/**
+ * A warning's body: the place it is for, then its timing. Named on every warning, the same way
+ * for every location, so a user who only sees warnings can tell which place one is about.
+ * "Zurich, Switzerland · Starts Monday 21:00".
+ */
+fun formatWarningBody(placeName: String, timing: String): String = "$placeName$SEPARATOR$timing"
+
+/**
+ * The line under the location's name: how it is kept up to date, and since when the app has
+ * been using it, in the location's own zone.
+ *
+ * - A chosen city: "Chosen city", with no time; it never changes by itself.
+ * - [LocationTracking.Following]: "From your location · since Sat 5 Dec, 09:10"
+ * - [LocationTracking.WhileOpen]: "Updates only when you open the app · since …"
+ * - [LocationTracking.Off]: "Location is off · using this since …"
+ *
+ * The time is left out on installs that saved the location before it was recorded.
+ */
+fun formatLocationStatus(location: LocationData, tracking: LocationTracking): String {
+    if (!location.followsDevice) return CHOSEN_CITY
+
+    val since = location.since
+        ?.let { AppDateFormats.DAY_AND_TIME.format(it, location.zone) }
+
+    return when (tracking) {
+        LocationTracking.Following -> withSince(FOLLOWING, since?.let { "since $it" })
+        LocationTracking.WhileOpen -> withSince(WHILE_OPEN, since?.let { "since $it" })
+        LocationTracking.Off -> withSince(OFF, since?.let { "using this since $it" })
+    }
+}
+
+/** Whether the status line is a problem the user should fix, and so drawn as a warning. */
+fun LocationTracking.needsAttention(location: LocationData): Boolean =
+    location.followsDevice && this != LocationTracking.Following
+
+private fun withSince(state: String, since: String?): String =
+    if (since == null) state else "$state$SEPARATOR$since"

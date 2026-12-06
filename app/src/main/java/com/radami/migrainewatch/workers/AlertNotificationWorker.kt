@@ -62,7 +62,7 @@ class AlertNotificationWorker @AssistedInject constructor(
         // Read now rather than carried from the scheduler: work can run hours after its delay
         // expires, by which time an event that was still ahead has started.
         val phase = AlertPhase.of(alert, now)
-        if (!notifier.notify(alert, phase, settings.location.zone.toJavaZoneId())) return Result.retry()
+        if (!notifier.notify(alert, phase, settings.location.zone.toJavaZoneId(), settings.location.name)) return Result.retry()
 
         notifiedAlertDao.insert(
             NotifiedAlert(

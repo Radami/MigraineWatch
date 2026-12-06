@@ -1,5 +1,10 @@
 package com.radami.migrainewatch.ui.screens.onboarding
 
+import kotlin.time.Clock
+import com.radami.migrainewatch.data.preferences.LocationSource
+import com.radami.migrainewatch.data.preferences.CURRENT_LOCATION_NAME
+import com.radami.migrainewatch.data.location.PlaceNamer
+import com.radami.migrainewatch.data.location.DevicePosition
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.radami.migrainewatch.coroutines.catchingFailures
@@ -37,7 +42,9 @@ enum class OnboardingStep { Rationale, CitySearch }
 class OnboardingViewModel(
     private val geocodingApi: GeocodingApi,
     private val userPreferences: UserPreferences,
-    private val permissions: NotificationPermissions
+    private val permissions: NotificationPermissions,
+    private val placeNamer: PlaceNamer,
+    private val clock: Clock = Clock.System
 ) : ViewModel() {
 
     companion object {
@@ -53,7 +60,8 @@ class OnboardingViewModel(
         fun create(dependencies: UiDependencies) = OnboardingViewModel(
             geocodingApi = dependencies.geocodingApi,
             userPreferences = dependencies.userPreferences,
-            permissions = dependencies.notificationPermissions
+            permissions = dependencies.notificationPermissions,
+            placeNamer = dependencies.placeNamer
         )
     }
 
@@ -97,12 +105,30 @@ class OnboardingViewModel(
             }
     }
 
-    fun saveGpsLocation(lat: Double, lon: Double, name: String) {
+    /**
+     * Saves the device's own position, named by the platform geocoder. A failed lookup still
+     * saves it, as "Current location": the next move names it again.
+     */
+    fun saveGpsLocation(position: DevicePosition) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSaving = true)
             catchingFailures {
+                val name = catchingFailures { placeNamer.nameOf(position) }
+                    .onFailure { Logger.e(TAG, "Could not name the device's position", it) }
+                    .getOrNull()
+                    ?: CURRENT_LOCATION_NAME
+
                 // A GPS fix carries no zone; the first forecast fetch looks it up from the coordinates.
-                userPreferences.saveLocation(LocationData("gps", lat, lon, name, UNKNOWN_TIMEZONE))
+                userPreferences.saveLocation(
+                    LocationData(
+                        source = LocationSource.GPS,
+                        lat = position.latitude,
+                        lon = position.longitude,
+                        name = name,
+                        timezone = UNKNOWN_TIMEZONE,
+                        since = clock.now()
+                    )
+                )
                 userPreferences.setOnboardingComplete(true)
             }.onSuccess {
                 finishSetup()
@@ -119,11 +145,12 @@ class OnboardingViewModel(
             catchingFailures {
                 userPreferences.saveLocation(
                     LocationData(
-                        source = "manual",
+                        source = LocationSource.MANUAL,
                         lat = result.latitude,
                         lon = result.longitude,
                         name = result.displayName,
-                        timezone = result.timezone ?: UNKNOWN_TIMEZONE
+                        timezone = result.timezone ?: UNKNOWN_TIMEZONE,
+                        since = clock.now()
                     )
                 )
                 userPreferences.setOnboardingComplete(true)

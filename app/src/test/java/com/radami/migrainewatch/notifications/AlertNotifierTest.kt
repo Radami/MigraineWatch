@@ -35,6 +35,7 @@ class AlertNotifierTest {
 
         /** +05:45, so a zone mix-up can't hide behind a whole-hour offset. */
         val KATHMANDU: ZoneId = ZoneId.of("Asia/Kathmandu")
+        const val PLACE_NAME = "Kathmandu, Nepal"
     }
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
@@ -59,31 +60,31 @@ class AlertNotifierTest {
 
     @Test
     fun `a warning is posted under the id its event has always had`() {
-        assertEquals(true, notifier.notify(alert, AlertPhase.AHEAD, KATHMANDU))
+        assertEquals(true, notifier.notify(alert, AlertPhase.AHEAD, KATHMANDU, PLACE_NAME))
 
         assertNotNull(shadowOf(notificationManager).getNotification(EVENT_NOTIFICATION_ID))
     }
 
     @Test
     fun `posting the same event again replaces it rather than stacking`() {
-        notifier.notify(alert, AlertPhase.AHEAD, KATHMANDU)
-        notifier.notify(alert.copy(end = alert.end + 1.hours), AlertPhase.UNDERWAY, KATHMANDU)
+        notifier.notify(alert, AlertPhase.AHEAD, KATHMANDU, PLACE_NAME)
+        notifier.notify(alert.copy(end = alert.end + 1.hours), AlertPhase.UNDERWAY, KATHMANDU, PLACE_NAME)
 
         assertEquals(1, shadowOf(notificationManager).size())
     }
 
     @Test
-    fun `the warning words its times in the zone it is given`() {
+    fun `the warning names its place, then words its times in the zone it is given`() {
         val underway = alert.copy(
             start = Instant.parse("2026-08-24T06:15:00Z"),
             end = Instant.parse("2026-08-24T21:45:00Z")
         )
 
-        notifier.notify(underway, AlertPhase.UNDERWAY, KATHMANDU)
+        notifier.notify(underway, AlertPhase.UNDERWAY, KATHMANDU, PLACE_NAME)
 
         val posted = shadowOf(notificationManager).allNotifications.single()
         assertEquals(
-            "Underway since Monday 12:00 · eases Tuesday 03:30",
+            "Kathmandu, Nepal · Underway since Monday 12:00 · eases Tuesday 03:30",
             posted.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
         )
     }

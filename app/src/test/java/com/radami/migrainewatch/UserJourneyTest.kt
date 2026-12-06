@@ -231,8 +231,9 @@ class UserJourneyTest {
         launchApp(MockDataInterceptor.Scenario.TWO_EVENTS)
 
         // 2. Each column merges into one semantics node for screen readers; the comma
-        //    disambiguates it from the "Today" bottom-nav tab.
-        scrollToInList(hasText("7-day outlook"))
+        //    disambiguates it from the "Today" bottom-nav tab. Scrolled to directly: the
+        //    header above can push the columns below the fold even with the heading shown.
+        awaitScrollableTo(hasContentDescription("Today,", substring = true))
         awaitDisplayed(hasContentDescription("Today,", substring = true))
 
         // 3. Tapping a day goes to the Pressure tab, like the banner does.
@@ -253,8 +254,10 @@ class UserJourneyTest {
         // 3. Navigate to Settings
         clickBottomNav("Settings screen")
 
-        // 4. Driven via the semantics OnClick action: injected touches work on a real device
-        //    but are swallowed under Robolectric without invoking onClick.
+        // 4. Below the Location section, so scrolled to first. Driven via the semantics
+        //    OnClick action: injected touches work on a real device but are swallowed under
+        //    Robolectric without invoking onClick.
+        awaitScrollableTo(hasContentDescription(SILENT_SENSITIVITY_OPTION))
         awaitDisplayed(hasContentDescription(SILENT_SENSITIVITY_OPTION))
         composeTestRule.onNodeWithContentDescription(SILENT_SENSITIVITY_OPTION)
             .performSemanticsAction(SemanticsActions.OnClick)

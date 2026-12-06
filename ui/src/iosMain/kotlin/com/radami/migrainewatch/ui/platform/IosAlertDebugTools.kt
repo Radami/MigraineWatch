@@ -7,6 +7,7 @@ import com.radami.migrainewatch.domain.AlertWindow
 import com.radami.migrainewatch.format.AlertTimingDetail
 import com.radami.migrainewatch.format.formatAlertHeadline
 import com.radami.migrainewatch.format.formatAlertTiming
+import com.radami.migrainewatch.format.formatWarningBody
 import com.radami.migrainewatch.notifications.IosNotificationCenter
 import com.radami.migrainewatch.notifications.LocalNotification
 import com.radami.migrainewatch.notifications.LocalNotificationCenter
@@ -34,12 +35,12 @@ class IosAlertDebugTools(
     }
 
     /** Worded as the real warning is, so the preview shows what the user would get. */
-    override suspend fun postNow(alert: AlertWindow, phase: AlertPhase, zone: TimeZone): Boolean =
+    override suspend fun postNow(alert: AlertWindow, phase: AlertPhase, zone: TimeZone, placeName: String): Boolean =
         center.schedule(
             LocalNotification(
                 identifier = PREVIEW_IDENTIFIER,
                 title = formatAlertHeadline(alert.delta, alert.direction),
-                body = formatAlertTiming(alert, phase, AlertTimingDetail.WithEnd, zone),
+                body = formatWarningBody(placeName, formatAlertTiming(alert, phase, AlertTimingDetail.WithEnd, zone)),
                 fireAt = Clock.System.now()
             )
         )

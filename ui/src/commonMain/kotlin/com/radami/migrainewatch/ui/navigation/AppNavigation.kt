@@ -132,7 +132,9 @@ fun AppNavigation(
                 )
             }
             screen(Screen.Settings.route) {
-                SettingsScreen()
+                SettingsScreen(
+                    onChangeLocation = { navController.navigate(Screen.Onboarding.route) }
+                )
             }
             screen(Screen.LogEntry.route) { backStackEntry ->
                 val dateStr = backStackEntry.arguments?.read { getStringOrNull(LOG_ENTRY_DATE) } ?: return@screen

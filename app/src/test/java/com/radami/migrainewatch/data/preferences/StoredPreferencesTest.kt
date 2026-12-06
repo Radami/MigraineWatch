@@ -74,6 +74,7 @@ class StoredPreferencesTest {
                 "location_lon" to 85.324,
                 "location_name" to "Kathmandu, Nepal",
                 "location_timezone" to "Asia/Kathmandu",
+                "location_since" to 0L,
                 "alert_threshold_hpa" to AlertSensitivity.HIGH.thresholdHpa,
                 "notifications_enabled" to false,
                 "notification_permission_requested" to true,

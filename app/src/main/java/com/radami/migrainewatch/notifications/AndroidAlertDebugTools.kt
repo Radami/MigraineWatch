@@ -19,6 +19,6 @@ class AndroidAlertDebugTools @Inject constructor(
         PressureFetchWorker.runNow(workManager)
     }
 
-    override suspend fun postNow(alert: AlertWindow, phase: AlertPhase, zone: TimeZone): Boolean =
-        notifier.notify(alert, phase, zone.toJavaZoneId())
+    override suspend fun postNow(alert: AlertWindow, phase: AlertPhase, zone: TimeZone, placeName: String): Boolean =
+        notifier.notify(alert, phase, zone.toJavaZoneId(), placeName)
 }

@@ -1,5 +1,6 @@
 package com.radami.migrainewatch.ui.platform
 
+import com.radami.migrainewatch.data.location.DevicePosition
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
