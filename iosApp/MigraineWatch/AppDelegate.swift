@@ -4,8 +4,12 @@ import UserNotifications
 
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
 
-    /// One for the process: it owns the database and the settings file.
-    static let graph = IosAppGraph()
+    /// One for the process: it owns the database and the settings file. A UI test's fresh
+    /// start clears those first, before the graph opens them.
+    static let graph: IosAppGraph = {
+        FreshStart.clearIfAsked()
+        return IosAppGraph()
+    }()
 
     /// What the shared Compose screens are built from, read from the same graph.
     static let uiDependencies = IosUiDependencies(graph: graph)

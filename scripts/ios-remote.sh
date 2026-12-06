@@ -10,6 +10,7 @@
 #
 #   sync              mirror the working tree to the Mac, and nothing else
 #   test              run the shared suites on the iOS simulator
+#   uitest            run the app's UI tests on the simulator, from a fresh install
 #   sim               build, install and launch the app on the simulator
 #   device            build, install and launch the app on the iPhone plugged into the Mac
 #   shot [sim|device] copy a screenshot back to build/ios-remote/screenshots
@@ -57,7 +58,7 @@ readonly SYNC_EXCLUDES=(
 )
 
 usage() {
-    sed -n '9,23s/^# \{0,1\}//p' "$0" >&2
+    sed -n '9,24s/^# \{0,1\}//p' "$0" >&2
     exit 2
 }
 
@@ -114,7 +115,7 @@ run_locally() {
 
     case "$command" in
         sync) sync_to_mac ;;
-        test | sim | device) sync_to_mac && run_on_mac "$command" ;;
+        test | uitest | sim | device) sync_to_mac && run_on_mac "$command" ;;
         shot) fetch_screenshot "$target" ;;
         logs) run_on_mac logs "$target" ;;
         *) usage ;;
@@ -212,6 +213,23 @@ mac_test() {
     ./gradlew :shared:iosSimulatorArm64Test :ui:iosSimulatorArm64Test
 }
 
+# The UI tests need a new install's permissions: the app is removed first, and xcodebuild
+# installs it again. The tests clear the app's own files themselves, at each launch.
+mac_ui_test() {
+    local udid
+    udid="$(simulator_udid)"
+
+    generate_project
+    xcrun simctl bootstatus "$udid" -b >/dev/null
+    if xcrun simctl get_app_container "$udid" "$BUNDLE_ID" >/dev/null 2>&1; then
+        xcrun simctl uninstall "$udid" "$BUNDLE_ID"
+    fi
+
+    xcodebuild -quiet -project "$PROJECT" -scheme "$SCHEME" -configuration "$CONFIGURATION" \
+        -destination "platform=iOS Simulator,id=$udid" \
+        -derivedDataPath "$DERIVED_DATA" test
+}
+
 # The app that shows simulators: DeviceHub from Xcode 27, Simulator before it. Without either,
 # the simulator still runs, with no window.
 show_simulator_window() {
@@ -299,6 +317,7 @@ run_on_this_mac() {
 
     case "$command" in
         test) mac_test ;;
+        uitest) mac_ui_test ;;
         sim) mac_simulator ;;
         device) mac_device ;;
         shot) mac_screenshot "$target" ;;
