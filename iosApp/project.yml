@@ -15,6 +15,9 @@ targets:
     platform: iOS
     sources:
       - MigraineWatch
+    scheme:
+      testTargets:
+        - MigraineWatchUITests
     info:
       path: MigraineWatch/Info.plist
       properties:
@@ -47,3 +50,18 @@ targets:
           export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
           cd "$SRCROOT/.."
           ./gradlew :ui:embedAndSignAppleFrameworkForXcode
+
+  MigraineWatchUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - MigraineWatchUITests
+    dependencies:
+      - target: MigraineWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.radami.migrainewatch.uitests
+        DEVELOPMENT_TEAM: WJ627Y4WJH
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: MigraineWatch
