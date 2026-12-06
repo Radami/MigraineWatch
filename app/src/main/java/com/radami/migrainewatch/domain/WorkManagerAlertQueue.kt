@@ -1,10 +1,10 @@
 package com.radami.migrainewatch.domain
 
-import android.util.Log
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import com.radami.migrainewatch.logging.Logger
 import com.radami.migrainewatch.workers.AlertNotificationWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -55,7 +55,7 @@ class WorkManagerAlertQueue @Inject constructor(
             .addTag(name)
             .build()
 
-        Log.d(TAG, "Warning $name (${notification.phase}) scheduled in ${delay.inWholeMinutes} min")
+        Logger.d(TAG, "Warning $name (${notification.phase}) scheduled in ${delay.inWholeMinutes} min")
 
         // REPLACE rather than KEEP: a refreshed forecast moves an event, and the warning has
         // to move with it.

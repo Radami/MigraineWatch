@@ -1435,9 +1435,6 @@ iOS development always uses the live API.
 
 ### Bugs to fix
 
-- **Not all logging goes through `Logger`.** `AlertNotifier` and `WorkManagerAlertQueue` use
-  `android.util.Log`, and `OnboardingViewModel` shows search and save errors without logging
-  them.
 - **Switching to the 7-day range shifts points about 12 px sideways.** The daily step's layout
   pads half a cell each side. Using that layout for every range was tried and rejected: it insets
   the hourly lines from the plot edges.
