@@ -1,0 +1,75 @@
+package com.radami.migrainewatch.format
+
+import com.radami.migrainewatch.data.location.LocationTracking
+import com.radami.migrainewatch.data.preferences.LocationData
+import com.radami.migrainewatch.data.preferences.LocationSource
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+
+class LocationFormatTest {
+
+    private companion object {
+        /** Saturday 09:10 in Berlin. */
+        val SET_UP: Instant = Instant.parse("2026-12-05T08:10:00Z")
+
+        val BERLIN_GPS = LocationData(
+            source = LocationSource.GPS,
+            lat = 52.52,
+            lon = 13.40,
+            name = "Berlin, Germany",
+            timezone = "Europe/Berlin",
+            since = SET_UP
+        )
+
+        val ZURICH_CHOSEN = BERLIN_GPS.copy(source = LocationSource.MANUAL, name = "Zurich, Canton of Zurich, Switzerland")
+    }
+
+    @Test
+    fun followingSaysSinceWhenInTheLocationsZone() =
+        assertEquals("From your location · since Sat 5 Dec, 09:10", formatLocationStatus(BERLIN_GPS, LocationTracking.Following))
+
+    @Test
+    fun whileOpenSaysItOnlyUpdatesOnOpen() =
+        assertEquals(
+            "Updates only when you open the app · since Sat 5 Dec, 09:10",
+            formatLocationStatus(BERLIN_GPS, LocationTracking.WhileOpen)
+        )
+
+    @Test
+    fun offSaysTheOldPlaceIsStillInUse() =
+        assertEquals("Location is off · using this since Sat 5 Dec, 09:10", formatLocationStatus(BERLIN_GPS, LocationTracking.Off))
+
+    @Test
+    fun aLocationSavedBeforeTimesWereKeptShowsNoTime() =
+        assertEquals("From your location", formatLocationStatus(BERLIN_GPS.copy(since = null), LocationTracking.Following))
+
+    @Test
+    fun aChosenCitySaysSoWhateverTheTracking() {
+        LocationTracking.entries.forEach { tracking ->
+            assertEquals("Chosen city", formatLocationStatus(ZURICH_CHOSEN, tracking))
+        }
+    }
+
+    @Test
+    fun onlyAFollowedLocationThatCantBeFollowedNeedsAttention() {
+        assertFalse(LocationTracking.Following.needsAttention(BERLIN_GPS))
+        assertTrue(LocationTracking.WhileOpen.needsAttention(BERLIN_GPS))
+        assertTrue(LocationTracking.Off.needsAttention(BERLIN_GPS))
+        assertFalse(LocationTracking.Off.needsAttention(ZURICH_CHOSEN))
+    }
+
+    @Test
+    fun aWarningNamesItsPlaceBeforeItsTiming() {
+        assertEquals(
+            "Zurich, Switzerland · Starts Monday 21:00",
+            formatWarningBody("Zurich, Switzerland", "Starts Monday 21:00")
+        )
+        assertEquals(
+            "Current location · Starts Monday 21:00",
+            formatWarningBody("Current location", "Starts Monday 21:00")
+        )
+    }
+}

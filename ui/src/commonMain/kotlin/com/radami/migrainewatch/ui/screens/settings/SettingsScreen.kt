@@ -1,5 +1,8 @@
 package com.radami.migrainewatch.ui.screens.settings
 
+import com.radami.migrainewatch.ui.components.LocationHeader
+import com.radami.migrainewatch.ui.components.LocationProblemCard
+import com.radami.migrainewatch.ui.components.ProblemCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +63,7 @@ import com.radami.migrainewatch.ui.theme.SUPPORTING_ALPHA
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
+    onChangeLocation: () -> Unit,
     dependencies: UiDependencies = LocalUiDependencies.current,
     viewModel: SettingsViewModel = viewModel { SettingsViewModel.create(dependencies) }
 ) {
@@ -85,7 +89,7 @@ fun SettingsScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        SettingsList(viewModel, appInfo)
+        SettingsList(viewModel, appInfo, onChangeLocation)
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -95,7 +99,7 @@ fun SettingsScreen(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo) {
+private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChangeLocation: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     LazyColumn(
@@ -127,6 +131,16 @@ private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo) {
             }
         }
 
+        // Where the warnings are for, and whether that keeps up with the user.
+        item { SettingsSectionHeading("Location") }
+        item {
+            LocationHeader(location = state.location, onChangeLocation = onChangeLocation)
+
+            // Following the user is what they chose; say plainly when the system stops it.
+            LocationProblemCard(state.location)
+        }
+
+        item { HorizontalDivider() }
         item {
             SettingsSectionHeading("Alert sensitivity")
         }
@@ -370,29 +384,10 @@ private fun NotificationBlockedWarning(
     }
     val actionLabel = if (requestable) "Allow" else "Open settings"
 
-    Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 8.dp)
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(
-                onClick = if (requestable) onRequestPermission else onOpenSystemSettings,
-                modifier = Modifier.semantics { contentDescription = "$actionLabel notifications" }
-            ) {
-                Text(actionLabel)
-            }
-        }
-    }
+    ProblemCard(
+        message = message,
+        actionLabel = actionLabel,
+        actionDescription = "$actionLabel notifications",
+        onAction = if (requestable) onRequestPermission else onOpenSystemSettings
+    )
 }

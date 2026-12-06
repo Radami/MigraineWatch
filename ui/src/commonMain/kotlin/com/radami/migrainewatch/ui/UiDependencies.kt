@@ -1,5 +1,7 @@
 package com.radami.migrainewatch.ui
 
+import com.radami.migrainewatch.data.location.PlaceNamer
+import com.radami.migrainewatch.data.location.LocationUpkeep
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
 import com.radami.migrainewatch.data.preferences.UserPreferences
@@ -26,6 +28,12 @@ interface UiDependencies {
     val notificationPermissions: NotificationPermissions
     val alertDebugTools: AlertDebugTools
     val appInfo: AppInfo
+
+    /** Follows the device for a "use my location" user, and says how closely it can. */
+    val locationUpkeep: LocationUpkeep
+
+    /** Names a device position, for the location picked at setup. */
+    val placeNamer: PlaceNamer
 }
 
 /** Provided once at the root of each app, so any screen can build its ViewModel. */

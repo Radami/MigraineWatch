@@ -35,7 +35,9 @@ MigraineWatch is for people whose migraines are triggered by changes in barometr
    pressure history.
 
 There is **no server**. Fetching, detection, scheduling, notifying and symptom logging all run
-on the device. The only network calls go to Open-Meteo's public, keyless endpoints.
+on the device. Network calls go to Open-Meteo's public, keyless endpoints, and to the platform's
+geocoder (Google on Android, Apple on iOS), which names the device's position after a move
+([§5.5](#55-following-the-device)).
 
 ---
 
@@ -81,6 +83,7 @@ flowchart TB
 
     user --> screens
     gps --> screens
+    gps -->|moves| refresh
     meteo -->|city search| screens
     meteo -->|hourly pressure| repo
     sched --> refresh
@@ -112,7 +115,7 @@ Solid arrows are calls. Dotted arrows are changes the monitor watches for.
 | Input | Enters through | Feeds |
 |---|---|---|
 | User | Screens | Settings, symptom logs, what is shown |
-| Device location | Onboarding and Settings | The saved location |
+| Device location | Onboarding, each app open, and the OS waking the app after a move | The saved location ([§5.5](#55-following-the-device)) |
 | Open-Meteo forecast and archive | `PressureRepository` | Stored hourly readings |
 | Open-Meteo city search | Onboarding and Settings | The saved location |
 | OS scheduler | Background refresh | A fetch, then a reconcile |
@@ -1036,15 +1039,17 @@ data class AppSettings(
     val onboardingComplete: Boolean,               // default false
     val location: LocationData,
     val warningsPlace: ReadingPlace?,              // where the warnings were worked out; null until first set
+    val backgroundLocationAsked: Boolean,          // the background location question was put; default false
     val origin: SettingsOrigin                     // STORED, or FALLBACK while the store can't be read
 )
 
 data class LocationData(
-    val source: String,    // "gps" or "manual"
+    val source: String,    // LocationSource.GPS ("gps") or LocationSource.MANUAL ("manual")
     val lat: Double,       // 0.0 when no location is set
     val lon: Double,       // 0.0 when no location is set
-    val name: String,      // shown to the user only
-    val timezone: String   // zone id, or "" while unknown
+    val name: String,      // shown to the user only; never coordinates
+    val timezone: String,  // zone id, or "" while unknown
+    val since: Instant?    // when the app arrived at this place; null on older installs
 )
 ```
 
@@ -1124,6 +1129,155 @@ readings the screens see skip it:
 `timezone` is `""` until the zone is known: a GPS fix comes without one. Older installs stored
 `"UTC"` for this, which is read as unknown too. Until the zone is known, the app counts days in
 the device's zone. See [§6](#6-time-and-time-zones).
+
+### 5.5 Following the device
+
+**"Use my location" follows the user: the system wakes the app after a move of 10 km or more,
+even when it isn't running.** A user who relies on warnings may not open the app for weeks, so
+checking only on open would leave them with the last city's warnings.
+
+A city picked by name (`LocationSource.MANUAL`) stays put. Only a GPS location is followed.
+
+Running example: set up in Berlin on Saturday 09:10, landed in Zurich on Tuesday 11:38.
+
+#### How closely the app can follow
+
+**What the user wants is the saved source. What the app can do is read from the system every
+time, never stored.** This is the same rule as the notification switch
+([§4.6](#46-notification-permission-intent-vs-capability)): the permission can change at any
+moment, from outside the app.
+
+```kotlin
+enum class LocationTracking {
+    Following,   // background location: the system wakes the app on moves
+    WhileOpen,   // location only while the app is open
+    Off,         // no location permission, or location off on the device
+}
+```
+
+| Tracking | How the location updates | Header line |
+|---|---|---|
+| `Following` | The system wakes the app on moves | From your location · since Sat 5 Dec, 09:10 |
+| `WhileOpen` | Each time the app opens | Updates only when you open the app · since Sat 5 Dec, 09:10 |
+| `Off` | Never; the last location stays | Location is off · using this since Sat 5 Dec, 09:10 |
+| (chosen city) | Never; the user picked it | Chosen city |
+
+`WhileOpen` and `Off` draw their line as a warning. Tapping it explains the problem and asks
+again, or opens the app's page in Settings once the system won't ask any more. The line sits
+under the location's name on Today, Pressure and Settings (`LocationHeader`).
+
+"Since" is when the app arrived at this place (`LocationData.since`), not when it last looked.
+A fix that hasn't moved writes nothing.
+
+#### `LocationUpkeep` — one run per open and per background run
+
+```kotlin
+class LocationUpkeep(
+    preferences: UserPreferences,
+    deviceLocation: DeviceLocation,      // tracking() and one fix; never prompts
+    follower: LocationFollower,          // start() / stop() the system's move subscription
+    refresher: LocationRefresher,        // turns a fix into a saved move
+) {
+    val tracking: StateFlow<LocationTracking>   // as of the latest run; the header reads it
+    suspend fun run(trigger: LocationUpkeepTrigger): LocationCheck?
+}
+```
+
+Each run:
+
+1. Reads `tracking()` and publishes it on `tracking`.
+2. Stops here on fallback settings: they say nothing about what the user wants.
+3. A chosen city: stops the subscription, and stops.
+4. Starts the subscription when `Following`, stops it otherwise. Starting again replaces the
+   earlier request, so every run can make it; this is what restores it after a reboot.
+5. On an `AppOpened` only, and unless `Off`: reads one fix and passes it to the refresher.
+
+| Trigger | Android | iOS |
+|---|---|---|
+| `AppOpened` | `MainActivity.onStart` | `IosAppGraph.appOpened()`, on every foreground |
+| `BackgroundRun` | `PressureFetchWorker`, before its fetch | `IosAppGraph.backgroundRun()`, and once at launch |
+
+A move between runs comes from the system:
+
+| Platform | API | Wakes |
+|---|---|---|
+| Android | `requestLocationUpdates(request, pendingIntent)`, low power, at least 10 km | `LocationUpdateReceiver`, which hands the fix to `LocationUpdateWorker` |
+| iOS | `startMonitoringSignificantLocationChanges()` | The graph's follower, relaunching the app if needed |
+
+```
+Tue 11:38  The phone reaches Zurich; the system wakes the app
+  │
+  ├─ LocationRefresher.onFix(47.37, 8.54)
+  │    chosen city?             → NotGps, nothing saved
+  │    under 10 km from Berlin? → Unchanged, nothing saved
+  │    otherwise                → name it, save it with since = Tue 11:38 → Moved
+  │
+  └─ Moved: fetch for Zurich, then reconcile
+       PressureRepository reads Zurich's own rows (§5.2)
+       AlertReconciler clears Berlin's warnings (§4.2)
+```
+
+#### A move is 10 km or more
+
+**A fix counts as a move only when it is at least 10 km (`MIN_MOVE_METERS`) from the saved
+location.** GPS noise and a trip across town don't change a pressure forecast, and each move
+starts a new place's series.
+
+| From (saved) | To (fix) | Distance | Result |
+|---|---|---|---|
+| Berlin 52.52, 13.40 | 52.53, 13.41 (noise) | 1.3 km | `Unchanged` |
+| Berlin 52.52, 13.40 | Steglitz 52.48, 13.33 | 6.5 km | `Unchanged` |
+| Berlin 52.52, 13.40 | Zurich 47.37, 8.54 | 670 km | `Moved` |
+
+iOS wakes on moves of roughly 500 m, so the rule is applied by the refresher, not the system.
+
+A move is saved with `saveDeviceMove`, which writes only while the stored source is still GPS.
+A user who picks a city while the new place is being named keeps their city.
+
+#### Names, never coordinates
+
+**The place is named by the platform geocoder: city and country, "Zurich, Switzerland".**
+Open-Meteo can find a place by name but can't name coordinates. The name is looked up once per
+move. When the lookup fails, the place is saved as "Current location" (`CURRENT_LOCATION_NAME`);
+the next move tries again. Coordinates mean nothing to a user and are never shown.
+
+The name shows wherever someone could act on the wrong place, the same way for every location:
+the headers, Settings, and every warning, before its timing:
+
+```
+Pressure drop (9.0 hPa in 24h)
+Zurich, Switzerland · Starts Monday 21:00
+```
+
+#### Showing a problem
+
+**When the app can't follow the user, it says so in the app, never by notification.** A user
+who turns location off on purpose would read a notification as nagging. Settings shows it the
+way it shows blocked notifications: a red card under the location, with the fix.
+
+| Tracking | Header line (Today, Pressure, Settings) | Settings card | Button |
+|---|---|---|---|
+| `Following` | "From your location · since …" | none | — |
+| `WhileOpen` | "Updates only when you open the app · since …", red | "Your location only updates when you open the app…" | Allow |
+| `Off` | "Location is off · using this since …", red | "Location is off, so warnings stay for Berlin…" | Turn on |
+| Chosen city | "Chosen city" | none | — |
+
+The red line and the button do the same thing: the explanation Google Play requires, then the
+request, or the system's settings once it won't ask any more. Back in the app, the upkeep runs
+again and follows if it now may.
+
+#### Asking for background location
+
+**"Use my location" asks for background location once, as part of the same choice.** The app
+root shows the question when a GPS location is saved, tracking isn't `Following`, and
+`backgroundLocationAsked` is false. That covers a new user right after onboarding and an
+existing GPS user on their next open. Either answer sets the flag; later problems show in the
+header and in Settings instead (above).
+
+On Android 11 and later, Google Play requires this explanation before the request. It says the
+location is used while the app is closed and names the option to pick, read from
+`getBackgroundPermissionOptionLabel()`. The request then opens the app's location page in
+Settings. On iOS the app asks for "While Using" if nobody has answered yet, then for "Always".
 
 ---
 
@@ -1218,11 +1372,13 @@ Android repeats the refresh on its own, so the app books it once.
 |---|---|---|
 | `PressureFetchWorker`, periodic | About every hour; WorkManager may run it later | Always |
 | `PressureFetchWorker.runNow()`, one-off | When `MainActivity` is created | Always |
+| `LocationUpdateWorker`, one-off | When the device moves 10 km ([§5.5](#55-following-the-device)) | Only after a saved move |
 
 The one-off run is needed because periodic work only starts a full hour after being booked.
 Without it, a freshly opened app would wait an hour for its first refresh.
 
-Each run fetches, reconciles, then reports:
+Each run first renews location following ([§5.5](#55-following-the-device)), in its own catch so
+a location problem never costs the fetch. Then it fetches, reconciles, and reports:
 
 - **`Updated`, `NoReadings`, `NoLocation`**: success. The next run is in an hour.
 - **`Failed`, `InFlight`**: `retry`. WorkManager tries again sooner, on its backoff, since the
@@ -1244,7 +1400,11 @@ Tue 14:30  iOS runs it                  → book the next (no earlier than 15:30
 | Background task (`BGAppRefreshTask`) | `ALWAYS` | Always: runs are rare |
 | Return to the foreground | `WHEN_STALE` | Only if the forecast is over an hour old: opens are frequent |
 
-Both go through `refreshAndReconcile(policy)`.
+They go through `backgroundRun()` and `appOpened()`, which renew location following first
+([§5.5](#55-following-the-device)), then call `refreshAndReconcile(policy)`.
+
+A move wakes the app separately, through significant location change. iOS relaunches the app
+for it only if a manager is already listening, so `start()` renews following at launch.
 
 **A background run reports itself done exactly once, even if it runs out of time.** iOS gives
 background work a short budget and ends apps that overrun, then grants them background time less
@@ -1582,6 +1742,9 @@ iOS development always uses the live API.
 | An empty fetch is never written | It would wipe the stored series | [§5.2](#empty-responses-are-never-written) |
 | Every reading read or written names its place | A move must never mix two places' series | [§5.2](#readings-belong-to-a-place) |
 | A move clears warnings before history is read | A Berlin warning must never suppress Zurich's | [§4.2](#warnings-belong-to-a-place) |
+| Location tracking is read live, never stored | The user can change the permission from outside the app | [§5.5](#how-closely-the-app-can-follow) |
+| A fix moves the location only from 10 km | GPS noise must not start a new place | [§5.5](#a-move-is-10-km-or-more) |
+| A device fix never replaces a chosen city | The user picked it | [§5.5](#a-move-is-10-km-or-more) |
 | Directions and severities are stored by wire name | Renaming an enum mustn't change stored data | [§5.3](#directions-are-stored-by-wire-name) |
 | Cancellation always propagates | A superseded fetch mustn't write | [§9](#9-error-handling) |
 | Dates and times use the location's zone, passed in | Days must turn at the place's midnight | [§6](#6-time-and-time-zones) |
@@ -1597,6 +1760,9 @@ iOS development always uses the live API.
 - **iOS warnings can be stale.** If the forecast changes and no reconcile runs before the fire
   time, the old warning still shows ([§4.5](#45-ios-decide-at-schedule-time)). This comes with
   scheduling ahead.
+- **Android hibernation stops all background work.** Android 12 and later hibernate apps the
+  user hasn't opened for a few months: no location, fetches or warnings, and no chance to say
+  so. Asking users to exempt the app was ruled out.
 - **The line shifts up to 7 px sideways when switching to or from 7 days.** Hourly charts
   inset the edge points by half a label, the 7-day chart by half a cell, and only the heights
   tween. The 7-day margins everywhere stop the hourly line short of the plot edges; the hourly

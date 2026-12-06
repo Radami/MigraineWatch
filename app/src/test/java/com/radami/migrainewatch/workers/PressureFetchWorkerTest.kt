@@ -6,6 +6,7 @@ import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
+import com.radami.migrainewatch.data.location.LocationUpkeep
 import com.radami.migrainewatch.data.repository.PressureRepository
 import com.radami.migrainewatch.data.repository.RefreshState
 import com.radami.migrainewatch.domain.AlertReconciler
@@ -34,6 +35,9 @@ class PressureFetchWorkerTest {
     private val repository = mockk<PressureRepository>()
     private val reconciler = mockk<AlertReconciler>()
 
+    /** Relaxed: following the device has its own tests; here it only has to stay out of the way. */
+    private val locationUpkeep = mockk<LocationUpkeep>(relaxed = true)
+
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
     private fun runWorker(): ListenableWorker.Result {
@@ -43,7 +47,7 @@ class PressureFetchWorkerTest {
                     appContext: Context,
                     workerClassName: String,
                     workerParameters: WorkerParameters
-                ) = PressureFetchWorker(appContext, workerParameters, repository, reconciler)
+                ) = PressureFetchWorker(appContext, workerParameters, repository, reconciler, locationUpkeep)
             })
             .build()
 

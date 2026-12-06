@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.radami.migrainewatch.format.formatAlertHeadline
 import com.radami.migrainewatch.format.AlertTimingDetail
 import com.radami.migrainewatch.format.formatAlertTiming
+import com.radami.migrainewatch.format.formatWarningBody
 import com.radami.migrainewatch.logging.Logger
 import com.radami.migrainewatch.ui.theme.BrandTerracottaLight
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -51,11 +52,12 @@ class AlertNotifier @Inject constructor(
     }
 
     /**
-     * Posts a warning for [alert], worded for its [phase] with times in [zone]. Returns whether
+     * Posts a warning for [alert] at [placeName], worded for its [phase] with times in [zone].
+     * The place is named on every warning, so one read on its own says where it applies. Returns whether
      * it reached the tray, so a notification lost to a revoked permission is retried, not
      * marked as sent.
      */
-    fun notify(alert: AlertWindow, phase: AlertPhase, zone: ZoneId): Boolean {
+    fun notify(alert: AlertWindow, phase: AlertPhase, zone: ZoneId, placeName: String): Boolean {
         if (!permissions.canPost()) {
             Logger.w(TAG, "Notifications not permitted; skipping alert at ${alert.start}")
             return false
@@ -70,7 +72,10 @@ class AlertNotifier @Inject constructor(
             .setColor(BrandTerracottaLight.toArgb())
             .setContentTitle(formatAlertHeadline(alert.delta, alert.direction))
             .setContentText(
-                formatAlertTiming(alert, phase, AlertTimingDetail.WithEnd, zone.toKotlinTimeZone())
+                formatWarningBody(
+                    placeName = placeName,
+                    timing = formatAlertTiming(alert, phase, AlertTimingDetail.WithEnd, zone.toKotlinTimeZone())
+                )
             )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)

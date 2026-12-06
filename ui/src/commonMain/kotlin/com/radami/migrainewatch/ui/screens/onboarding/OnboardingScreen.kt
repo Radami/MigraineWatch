@@ -47,9 +47,6 @@ import com.radami.migrainewatch.ui.platform.rememberCurrentLocationRequest
 import com.radami.migrainewatch.ui.platform.rememberNotificationPermissionRequest
 import com.radami.migrainewatch.ui.theme.SUPPORTING_ALPHA
 
-/** What a place picked from the device's own position is called, since it has no city name. */
-private const val CURRENT_LOCATION_NAME = "Current location"
-
 private const val ALLOW_LOCATION = "Allow location"
 
 /** Said while the device works out where it is, which can take several seconds. */
@@ -99,7 +96,7 @@ fun OnboardingScreen(
             return@rememberCurrentLocationRequest
         }
 
-        viewModel.saveGpsLocation(position.latitude, position.longitude, CURRENT_LOCATION_NAME)
+        viewModel.saveGpsLocation(position)
     }
 
     Surface(modifier = Modifier.fillMaxSize()) {

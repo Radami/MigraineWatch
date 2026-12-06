@@ -1,5 +1,6 @@
 package com.radami.migrainewatch.ui.screens.today
 
+import com.radami.migrainewatch.ui.components.LocationHeader
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -115,26 +116,11 @@ fun TodayScreen(
     ) {
         item {
             Column {
-                if (state.locationName.isNotEmpty()) {
-                    AssistChip(
-                        onClick = onChangeLocation,
-                        label = { Text(state.locationName) },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.LocationOn,
-                                contentDescription = null,
-                                modifier = Modifier.size(AssistChipDefaults.IconSize)
-                            )
-                        },
-                        colors = AssistChipDefaults.assistChipColors(
-                            labelColor = MaterialTheme.colorScheme.primary,
-                            leadingIconContentColor = MaterialTheme.colorScheme.primary
-                        ),
-                        modifier = Modifier
-                            .padding(vertical = 4.dp)
-                            .semantics { contentDescription = "Location" }
-                    )
-                }
+                LocationHeader(
+                    location = state.location,
+                    onChangeLocation = onChangeLocation,
+                    chipModifier = Modifier.semantics { contentDescription = "Location" }
+                )
                 SettlingText(
                     text = "Updated ${state.lastUpdated?.let { AppDateFormats.FULL_DATE_TIME.format(it, state.zone) } ?: "—"}",
                     style = MaterialTheme.typography.bodySmall,

@@ -53,7 +53,7 @@ data class TodayUiState(
     val leadAlertPhase: AlertPhase? = null,
     val alertThresholdHpa: Float = AlertSensitivity.Default.thresholdHpa,
     val symptomFreeStreak: SymptomFreeStreak? = null,
-    val locationName: String = "",
+    val location: LocationData = LocationData(),
     /** The location's zone, which every date and time on the screen is shown in. */
     val zone: TimeZone = LocationData().zone,
     val lastUpdated: Instant? = null,
@@ -151,7 +151,7 @@ private fun TodayState.toUiState() = TodayUiState(
     leadAlertPhase = leadAlertPhase,
     alertThresholdHpa = alertThresholdHpa,
     symptomFreeStreak = symptomFreeStreak,
-    locationName = locationName,
+    location = location,
     zone = zone,
     lastUpdated = lastUpdated,
     outlookGap = outlookGap,

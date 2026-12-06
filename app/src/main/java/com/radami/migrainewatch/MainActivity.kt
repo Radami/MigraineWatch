@@ -4,12 +4,18 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
+import com.radami.migrainewatch.coroutines.catchingFailures
+import com.radami.migrainewatch.data.location.LocationUpkeep
+import com.radami.migrainewatch.data.location.LocationUpkeepTrigger
+import com.radami.migrainewatch.logging.Logger
 import com.radami.migrainewatch.ui.MigraineWatchApp
 import com.radami.migrainewatch.ui.UiDependencies
 import com.radami.migrainewatch.ui.navigation.Screen
 import com.radami.migrainewatch.workers.PressureFetchWorker
 import androidx.work.WorkManager
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -29,10 +35,15 @@ class MainActivity : ComponentActivity() {
          * reordering the bottom bar can't silently repoint a pending notification.
          */
         const val EXTRA_OPEN_TAB = "openTab"
+
+        private const val TAG = "MainActivity"
     }
 
     @Inject
     lateinit var uiDependencies: UiDependencies
+
+    @Inject
+    lateinit var locationUpkeep: LocationUpkeep
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,6 +60,20 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MigraineWatchApp(dependencies = uiDependencies, openTab = requestedTab)
+        }
+    }
+
+    /**
+     * Every return to the app, including from the permission page in Settings: reads how
+     * closely the app can follow, and where the device is now. For a user who only allows
+     * location while the app is open, this is the only time it updates.
+     */
+    override fun onStart() {
+        super.onStart()
+
+        lifecycleScope.launch {
+            catchingFailures { locationUpkeep.run(LocationUpkeepTrigger.AppOpened) }
+                .onFailure { Logger.e(TAG, "Location upkeep failed", it) }
         }
     }
 

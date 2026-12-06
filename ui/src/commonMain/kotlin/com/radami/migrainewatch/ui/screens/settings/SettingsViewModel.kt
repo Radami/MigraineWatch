@@ -71,7 +71,8 @@ class SettingsViewModel(
             notificationsEnabled = settings.notificationsEnabled,
             permission = permission,
             totalEntries = count,
-            trackingSince = trackingSince
+            trackingSince = trackingSince,
+            location = settings.location
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsState())
 
@@ -148,9 +149,9 @@ class SettingsViewModel(
             }
 
             val phase = AlertPhase.of(next, now)
-            val zone = userPreferences.settings.first().location.zone
+            val location = userPreferences.settings.first().location
             val message = when {
-                debugTools.postNow(next, phase, zone) ->
+                debugTools.postNow(next, phase, location.zone, location.name) ->
                     "Sent: ${formatHpa(next.delta)} hPa ${next.direction.wireName} ($phase)"
                 else -> "Blocked — notifications are not permitted"
             }

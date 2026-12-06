@@ -1,5 +1,16 @@
 package com.radami.migrainewatch
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import com.radami.migrainewatch.location.IosPlaceNamer
+import com.radami.migrainewatch.location.IosLocationFollower
+import com.radami.migrainewatch.location.IosDeviceLocation
+import com.radami.migrainewatch.data.location.PlaceNamer
+import com.radami.migrainewatch.data.location.LocationUpkeepTrigger
+import com.radami.migrainewatch.data.location.LocationUpkeep
+import com.radami.migrainewatch.data.location.LocationRefresher
+import com.radami.migrainewatch.data.location.LocationCheck
+import com.radami.migrainewatch.data.location.DevicePosition
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -120,6 +131,24 @@ class IosAppGraph(private val directory: String) {
         AlertReconcileMonitor(pressureRepository, userPreferences, alertReconciler, scope)
     }
 
+    val placeNamer: PlaceNamer by lazy { IosPlaceNamer() }
+
+    private val locationRefresher: LocationRefresher by lazy { LocationRefresher(userPreferences, placeNamer) }
+
+    /** Made on first use, which [start] makes on the main thread, where Core Location calls it back. */
+    private val locationFollower: IosLocationFollower by lazy {
+        IosLocationFollower(onMove = { position -> scope.launch { onMove(position) } })
+    }
+
+    val locationUpkeep: LocationUpkeep by lazy {
+        LocationUpkeep(
+            preferences = userPreferences,
+            deviceLocation = IosDeviceLocation(),
+            follower = locationFollower,
+            refresher = locationRefresher
+        )
+    }
+
     /**
      * Starts what runs for the app's whole life, as Android's application does at launch: the
      * watch that rebuilds queued warnings whenever a series lands or the alert settings change.
@@ -127,6 +156,49 @@ class IosAppGraph(private val directory: String) {
      */
     fun start() {
         alertReconcileMonitor.start()
+
+        // iOS relaunches the app for a move only to a manager already listening, so the
+        // follower is started at once rather than on the first foreground.
+        scope.launch { keepLocation(LocationUpkeepTrigger.BackgroundRun) }
+    }
+
+    /**
+     * The app coming to the foreground: reads how closely it can follow and where the device
+     * is, then refreshes once the forecast has aged and rebuilds the warnings.
+     */
+    suspend fun appOpened(): Boolean {
+        keepLocation(LocationUpkeepTrigger.AppOpened)
+        return refreshAndReconcile(RefreshPolicy.WHEN_STALE)
+    }
+
+    /**
+     * A background refresh: renews following, tells the user once if it stopped, then fetches.
+     *
+     * @return whether the app is now up to date, for the background task to report.
+     */
+    suspend fun backgroundRun(): Boolean {
+        keepLocation(LocationUpkeepTrigger.BackgroundRun)
+        return refreshAndReconcile(RefreshPolicy.ALWAYS)
+    }
+
+    /**
+     * On the main thread, where the follower's manager lives. Its own catch: a location problem
+     * must not cost the forecast for the place already saved.
+     */
+    private suspend fun keepLocation(trigger: LocationUpkeepTrigger) {
+        withContext(Dispatchers.Main) {
+            catchingFailures { locationUpkeep.run(trigger) }
+                .onFailure { Logger.e(TAG, "Location upkeep failed", it) }
+        }
+    }
+
+    /** A move iOS woke the app for: saved if far enough, then fetched for straight away. */
+    private suspend fun onMove(position: DevicePosition) {
+        val check = catchingFailures { locationRefresher.onFix(position) }
+            .onFailure { Logger.e(TAG, "Could not handle a location update", it) }
+            .getOrNull()
+
+        if (check == LocationCheck.Moved) refreshAndReconcile(RefreshPolicy.ALWAYS)
     }
 
     /**
