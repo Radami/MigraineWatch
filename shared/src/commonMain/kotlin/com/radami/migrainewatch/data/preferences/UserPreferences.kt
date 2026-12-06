@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.radami.migrainewatch.data.model.ReadingPlace
 import com.radami.migrainewatch.logging.Logger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.delay
@@ -77,6 +78,11 @@ data class AppSettings(
     val notificationPermissionRequested: Boolean = false,
     val onboardingComplete: Boolean = false,
     val location: LocationData = LocationData(),
+    /**
+     * The place the queued and delivered warnings were worked out for. Null until the first
+     * reconcile with a location set. See AlertReconciler for why it is kept.
+     */
+    val warningsPlace: ReadingPlace? = null,
     val origin: SettingsOrigin = SettingsOrigin.STORED
 ) {
     /** The preset the stored threshold corresponds to, for screens that offer the choice. */
@@ -104,6 +110,8 @@ class UserPreferences(
         val NOTIFICATION_PERMISSION_REQUESTED =
             booleanPreferencesKey("notification_permission_requested")
         val ONBOARDING_COMPLETE = booleanPreferencesKey("onboarding_complete")
+        val WARNINGS_LAT = doublePreferencesKey("warnings_lat")
+        val WARNINGS_LON = doublePreferencesKey("warnings_lon")
     }
 
     /**
@@ -125,7 +133,8 @@ class UserPreferences(
                 lon = prefs[Keys.LOCATION_LON] ?: 0.0,
                 name = prefs[Keys.LOCATION_NAME] ?: "",
                 timezone = prefs[Keys.LOCATION_TIMEZONE] ?: UNKNOWN_TIMEZONE
-            )
+            ),
+            warningsPlace = warningsPlaceOf(prefs)
         )
     }.retryWhen { cause, attempt ->
         if (cause !is IOException) return@retryWhen false
@@ -136,6 +145,14 @@ class UserPreferences(
 
         delay(READ_RETRY_MILLIS)
         true
+    }
+
+    /** Null unless both halves are stored: they are only ever written together. */
+    private fun warningsPlaceOf(prefs: Preferences): ReadingPlace? {
+        val latitude = prefs[Keys.WARNINGS_LAT] ?: return null
+        val longitude = prefs[Keys.WARNINGS_LON] ?: return null
+
+        return ReadingPlace(latitude, longitude)
     }
 
     suspend fun saveLocation(data: LocationData) {
@@ -159,6 +176,14 @@ class UserPreferences(
             if (!sameLocation) return@edit
 
             prefs[Keys.LOCATION_TIMEZONE] = timezone
+        }
+    }
+
+    /** Records the place the warnings are now worked out for; see [AppSettings.warningsPlace]. */
+    suspend fun setWarningsPlace(place: ReadingPlace) {
+        dataStore.edit { prefs ->
+            prefs[Keys.WARNINGS_LAT] = place.latitude
+            prefs[Keys.WARNINGS_LON] = place.longitude
         }
     }
 

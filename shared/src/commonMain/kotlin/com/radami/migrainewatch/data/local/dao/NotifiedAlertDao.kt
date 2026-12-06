@@ -35,8 +35,9 @@ interface NotifiedAlertDao {
     suspend fun deleteQueuedAhead(direction: String, from: Instant, until: Instant, now: Instant)
 
     /**
-     * Forgets every delivered warning. Debug-only: it makes an event announceable again, which
-     * is what lets the same mock scenario be tested more than once.
+     * Forgets every warning, delivered or queued ahead. Used when the location changes, since
+     * a warning for the old place says nothing about the new one, and by debug settings to
+     * make the same mock scenario announceable again.
      */
     @Query("DELETE FROM notified_alerts")
     suspend fun deleteAll()
