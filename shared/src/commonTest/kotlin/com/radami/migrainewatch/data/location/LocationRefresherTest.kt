@@ -6,6 +6,8 @@ import com.radami.migrainewatch.data.preferences.LocationSource
 import com.radami.migrainewatch.data.preferences.UNKNOWN_TIMEZONE
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.testing.InMemoryDataStore
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -85,5 +87,20 @@ class LocationRefresherTest {
 
         assertEquals(LocationCheck.NotGps, check)
         assertEquals(Trip.ZURICH_CHOSEN, saved())
+    }
+
+    /** A background wake and an app open bring the same move: it is saved, and fetched, once. */
+    @Test
+    fun theSameMoveArrivingTwiceAtOnceIsSavedOnce() = runTest {
+        preferences.saveLocation(Trip.BERLIN_GPS)
+        namer.takesTime = true
+
+        val results = listOf(
+            async { refresher.onFix(Trip.ZURICH) },
+            async { refresher.onFix(Trip.ZURICH) }
+        ).awaitAll()
+
+        assertEquals(listOf(LocationCheck.Moved, LocationCheck.Unchanged), results)
+        assertEquals(1, namer.asked.size)
     }
 }

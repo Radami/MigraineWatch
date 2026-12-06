@@ -16,6 +16,15 @@
             </intent-filter>
         </receiver>
 
+        <!-- Fakes a position for demos and manual tests; exported for the same reason. -->
+        <receiver
+            android:name=".debug.DebugMockLocationReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.radami.migrainewatch.DEBUG_MOCK_LOCATION" />
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>

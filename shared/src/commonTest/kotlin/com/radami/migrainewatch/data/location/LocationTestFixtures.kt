@@ -4,6 +4,7 @@ import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.data.preferences.LocationSource
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.yield
 
 /** The proposal's running example: set up in Berlin on Saturday, in Zurich by Tuesday. */
 internal object Trip {
@@ -42,8 +43,12 @@ internal class FixedClock(var now: Instant) : Clock {
 internal class FakePlaceNamer(var name: String? = "Zurich, Switzerland") : PlaceNamer {
     val asked = mutableListOf<DevicePosition>()
 
+    /** Suspends each lookup, like a real geocoder, so two fixes can overlap. */
+    var takesTime = false
+
     override suspend fun nameOf(position: DevicePosition): String? {
         asked += position
+        if (takesTime) yield()
         return name
     }
 }
