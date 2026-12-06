@@ -1180,8 +1180,13 @@ class LocationUpkeep(
 ) {
     val tracking: StateFlow<LocationTracking>   // as of the latest run; the header reads it
     suspend fun run(trigger: LocationUpkeepTrigger): LocationCheck?
+    fun refreshTracking()                       // re-reads tracking only; screens call it on resume
 }
 ```
+
+A system prompt pauses the screen, so screens showing the tracking call `refreshTracking()` on
+resume. Without it, granting location in onboarding would leave the header on "Location is
+off", the value read at launch, until the next open.
 
 Each run:
 
@@ -1274,10 +1279,12 @@ root shows the question when a GPS location is saved, tracking isn't `Following`
 existing GPS user on their next open. Either answer sets the flag; later problems show in the
 header and in Settings instead (above).
 
-On Android 11 and later, Google Play requires this explanation before the request. It says the
-location is used while the app is closed and names the option to pick, read from
-`getBackgroundPermissionOptionLabel()`. The request then opens the app's location page in
-Settings. On iOS the app asks for "While Using" if nobody has answered yet, then for "Always".
+On Android 11 and later, Google Play requires this explanation before the request. Both
+versions of it, "Location is off" too, say the location is checked in the background, even when
+the app is closed, and where it is sent: Open-Meteo for the forecast, the phone's geocoder for
+the name. They name the option to pick, read from `getBackgroundPermissionOptionLabel()`. The
+request then opens the app's location page in Settings. Play also wants the privacy policy
+reachable in the app: Settings links to it. On iOS the app asks for "While Using" if nobody has answered yet, then for "Always".
 
 ---
 

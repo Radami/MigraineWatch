@@ -123,4 +123,16 @@ class LocationUpkeepTest {
 
         assertEquals(LocationTracking.WhileOpen, upkeep.tracking.value)
     }
+
+    /** Onboarding's prompt is answered after launch; coming back must show the new answer. */
+    @Test
+    fun refreshingReadsTheTrackingWithoutARun() {
+        device.tracking = LocationTracking.WhileOpen
+
+        upkeep.refreshTracking()
+
+        assertEquals(LocationTracking.WhileOpen, upkeep.tracking.value)
+        assertEquals(0, device.reads)
+        assertEquals(0, follower.starts)
+    }
 }
