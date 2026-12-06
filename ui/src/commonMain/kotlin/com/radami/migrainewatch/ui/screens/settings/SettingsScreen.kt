@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -240,6 +241,17 @@ private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChang
             )
         }
 
+        // Google Play requires the policy to be reachable from inside the app.
+        item {
+            val uriHandler = LocalUriHandler.current
+            SettingsRow(
+                title = "Privacy policy",
+                subtitle = "What the app sends, and to whom",
+                trailing = null,
+                onClick = { uriHandler.openUri(PRIVACY_POLICY_URL) }
+            )
+        }
+
         if (appInfo.buildType == BuildType.DEBUG) {
             item { HorizontalDivider() }
             item { SettingsSectionHeading("Debug") }
@@ -297,6 +309,9 @@ private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChang
         }
     }
 }
+
+/** The published copy of docs/privacy.html. */
+private const val PRIVACY_POLICY_URL = "https://migrainewatch.radami.fyi/privacy"
 
 // The debug actions sit tighter than a normal button row: three of them have to share one
 // line, and default text-button padding alone pushes the last one onto a second row.
