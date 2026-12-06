@@ -1432,9 +1432,7 @@ iOS development always uses the live API.
 - **iOS warnings can be stale.** If the forecast changes and no reconcile runs before the fire
   time, the old warning still shows ([§4.5](#45-ios-decide-at-schedule-time)). This comes with
   scheduling ahead.
-
-### Bugs to fix
-
-- **Switching to the 7-day range shifts points about 12 px sideways.** The daily step's layout
-  pads half a cell each side. Using that layout for every range was tried and rejected: it insets
-  the hourly lines from the plot edges.
+- **The line shifts up to 7 px sideways when switching to or from 7 days.** Hourly charts
+  inset the edge points by half a label, the 7-day chart by half a cell, and only the heights
+  tween. The 7-day margins everywhere stop the hourly line short of the plot edges; the hourly
+  ones pull day labels off-centre. Animating between them isn't worth the code for a few pixels.
