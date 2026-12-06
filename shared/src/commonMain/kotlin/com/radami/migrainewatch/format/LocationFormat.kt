@@ -11,6 +11,9 @@ private const val FOLLOWING = "From your location"
 private const val WHILE_OPEN = "Updates only when you open the app"
 private const val OFF = "Location is off"
 
+/** Before the time the app last saved a new place for the user. */
+private const val LAST_LOCATION_CHANGE = "Last location change"
+
 /**
  * A warning's body: the place it is for, then its timing. Named on every warning, the same way
  * for every location, so a user who only sees warnings can tell which place one is about.
@@ -40,32 +43,38 @@ fun formatPlaceName(locality: String?, district: String?, region: String?, count
 }
 
 /**
- * The line under the location's name: how it is kept up to date, and since when the app has
- * been using it, in the location's own zone.
+ * How the location is kept up to date, under its name:
  *
- * - A chosen city: "Chosen city", with no time; it never changes by itself.
- * - [LocationTracking.Following]: "From your location · since Sat 5 Dec, 09:10"
- * - [LocationTracking.WhileOpen]: "Updates only when you open the app · since …"
- * - [LocationTracking.Off]: "Location is off · using this since …"
- *
- * The time is left out on installs that saved the location before it was recorded.
+ * - A chosen city: "Chosen city"; it never changes by itself.
+ * - [LocationTracking.Following]: "From your location"
+ * - [LocationTracking.WhileOpen]: "Updates only when you open the app"
+ * - [LocationTracking.Off]: "Location is off"
  */
 fun formatLocationStatus(location: LocationData, tracking: LocationTracking): String {
     if (!location.followsDevice) return CHOSEN_CITY
 
-    val since = location.since
-        ?.let { AppDateFormats.DAY_AND_TIME.format(it, location.zone) }
-
     return when (tracking) {
-        LocationTracking.Following -> withSince(FOLLOWING, since?.let { "since $it" })
-        LocationTracking.WhileOpen -> withSince(WHILE_OPEN, since?.let { "since $it" })
-        LocationTracking.Off -> withSince(OFF, since?.let { "using this since $it" })
+        LocationTracking.Following -> FOLLOWING
+        LocationTracking.WhileOpen -> WHILE_OPEN
+        LocationTracking.Off -> OFF
     }
+}
+
+/**
+ * When the app last saved a new place for the user, in that place's zone: "Last location
+ * change Sat 5 Dec, 09:10". Settings shows it under the status, on a line of its own.
+ *
+ * @return null for a chosen city, which never changes by itself, and for installs that saved
+ *   the location before the time was recorded.
+ */
+fun formatLastLocationChange(location: LocationData): String? {
+    if (!location.followsDevice) return null
+
+    val since = location.since ?: return null
+    return "$LAST_LOCATION_CHANGE ${AppDateFormats.DAY_AND_TIME.format(since, location.zone)}"
 }
 
 /** Whether the status line is a problem the user should fix, and so drawn as a warning. */
 fun LocationTracking.needsAttention(location: LocationData): Boolean =
     location.followsDevice && this != LocationTracking.Following
 
-private fun withSince(state: String, since: String?): String =
-    if (since == null) state else "$state$SEPARATOR$since"
