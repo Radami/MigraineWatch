@@ -16,6 +16,11 @@ class Converters {
     @TypeConverter fun stringToList(v: String): List<String> =
         if (v.isEmpty()) emptyList() else v.split(",")
 
-    @TypeConverter fun severityToString(v: Severity): String = v.name
-    @TypeConverter fun stringToSeverity(v: String): Severity = Severity.valueOf(v)
+    // By wire name, never the enum's name, so renaming a constant can't orphan logged entries.
+    @TypeConverter fun severityToString(v: Severity): String = v.wireName
+
+    // Unreadable only if a newer build wrote a severity this one doesn't know. There is no
+    // honest stand-in for a user's own log entry, so it fails loudly, naming the value.
+    @TypeConverter fun stringToSeverity(v: String): Severity =
+        Severity.ofWireName(v) ?: error("Unknown stored severity: \"$v\"")
 }
