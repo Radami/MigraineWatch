@@ -36,6 +36,15 @@ class LocationUpkeep(
     /** How closely the app can follow the device, as of the latest run. Screens show it. */
     val tracking: StateFlow<LocationTracking> = _tracking.asStateFlow()
 
+    /**
+     * Reads the tracking again without a full run. For screens coming back from a system
+     * prompt the app didn't start here, such as onboarding's, where the state read at launch
+     * would otherwise stay wrong until the next open.
+     */
+    fun refreshTracking() {
+        _tracking.value = deviceLocation.tracking()
+    }
+
     /** @return what the fix read on an app open led to; null when none was read. */
     suspend fun run(trigger: LocationUpkeepTrigger): LocationCheck? {
         val tracking = deviceLocation.tracking()

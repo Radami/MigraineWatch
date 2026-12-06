@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.radami.migrainewatch.coroutines.catchingFailures
 import com.radami.migrainewatch.data.location.LocationTracking
@@ -43,6 +45,10 @@ private const val NOT_NOW = "Not now"
 private const val CONTINUE = "Continue"
 private const val ALLOW = "Allow"
 private const val TURN_ON = "Turn on"
+
+/** Play wants the disclosure to say where the data goes, not only what it's for. */
+private const val LOCATION_SHARING =
+    "Your location is sent to Open-Meteo for the forecast, and to your phone's geocoder to name the place."
 
 /**
  * The saved location's name, which opens the place picker, and under it how the location is
@@ -86,7 +92,7 @@ fun LocationHeader(
  */
 @Composable
 fun LocationStatusLine(location: LocationData, modifier: Modifier = Modifier) {
-    val tracking by LocalUiDependencies.current.locationUpkeep.tracking.collectAsStateWithLifecycle()
+    val tracking by rememberLiveTracking()
     val startFix = rememberLocationFix(location, tracking)
 
     val needsAttention = tracking.needsAttention(location)
@@ -113,7 +119,7 @@ fun LocationStatusLine(location: LocationData, modifier: Modifier = Modifier) {
  */
 @Composable
 fun LocationProblemCard(location: LocationData) {
-    val tracking by LocalUiDependencies.current.locationUpkeep.tracking.collectAsStateWithLifecycle()
+    val tracking by rememberLiveTracking()
     val startFix = rememberLocationFix(location, tracking)
 
     if (!tracking.needsAttention(location)) return
@@ -133,6 +139,22 @@ fun LocationProblemCard(location: LocationData) {
         actionDescription = "$actionLabel location",
         onAction = startFix
     )
+}
+
+/**
+ * The tracking, read again each time the screen comes back. A system prompt pauses the screen,
+ * so its answer shows as soon as it closes, whoever asked.
+ */
+@Composable
+private fun rememberLiveTracking(): State<LocationTracking> {
+    val upkeep = LocalUiDependencies.current.locationUpkeep
+
+    LifecycleResumeEffect(upkeep) {
+        upkeep.refreshTracking()
+        onPauseOrDispose { }
+    }
+
+    return upkeep.tracking.collectAsStateWithLifecycle()
 }
 
 /**
@@ -191,7 +213,9 @@ fun LocationAccessDialog(
         LocationTracking.Off ->
             "Location is off" to
                 "MigraineWatch can't read your location, so warnings stay for $placeName. " +
-                "Allow location, then choose \"$optionLabel\", to keep them right when you travel."
+                "Allow location, then choose \"$optionLabel\", so it can check your approximate " +
+                "location in the background, even when the app is closed, and keep them right " +
+                "when you travel."
 
         LocationTracking.WhileOpen, LocationTracking.Following ->
             "Keep warnings right when you travel" to
@@ -203,7 +227,7 @@ fun LocationAccessDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { Text(body) },
+        text = { Text("$body\n\n$LOCATION_SHARING") },
         confirmButton = { TextButton(onClick = onContinue) { Text(CONTINUE) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(NOT_NOW) } }
     )
