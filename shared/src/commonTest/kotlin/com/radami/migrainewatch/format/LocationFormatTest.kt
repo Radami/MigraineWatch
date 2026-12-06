@@ -5,6 +5,7 @@ import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.data.preferences.LocationSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -71,5 +72,31 @@ class LocationFormatTest {
             "Current location · Starts Monday 21:00",
             formatWarningBody("Current location", "Starts Monday 21:00")
         )
+    }
+
+    @Test
+    fun aPlaceIsNamedByItsCityAndCountry() {
+        assertEquals(
+            "Zurich, Switzerland",
+            formatPlaceName(locality = "Zurich", district = "Bezirk Zürich", region = "Zürich", country = "Switzerland")
+        )
+    }
+
+    /** Out of town there's no locality: the next most local part names it instead. */
+    @Test
+    fun aPlaceWithoutATownFallsBackToItsDistrictThenRegion() {
+        assertEquals("Maloja, Switzerland", formatPlaceName(null, "Maloja", "Graubünden", "Switzerland"))
+        assertEquals("Graubünden, Switzerland", formatPlaceName(null, null, "Graubünden", "Switzerland"))
+    }
+
+    @Test
+    fun aPlaceWithOnlyACountryIsNamedByIt() {
+        assertEquals("Switzerland", formatPlaceName(null, null, null, "Switzerland"))
+    }
+
+    /** Over open sea the geocoder knows nothing; the caller saves "Current location". */
+    @Test
+    fun anAnswerWithNothingInItGivesNoName() {
+        assertNull(formatPlaceName(null, null, null, null))
     }
 }

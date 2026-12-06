@@ -6,6 +6,7 @@ import android.location.Geocoder
 import android.os.Build
 import com.radami.migrainewatch.data.location.DevicePosition
 import com.radami.migrainewatch.data.location.PlaceNamer
+import com.radami.migrainewatch.format.formatPlaceName
 import com.radami.migrainewatch.logging.Logger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -72,8 +73,5 @@ class AndroidPlaceNamer @Inject constructor(
     }
 }
 
-/** City and country, "Zurich, Switzerland": short enough for a header and a notification. */
-private fun Address.shortName(): String? {
-    val city = locality ?: subAdminArea ?: adminArea
-    return listOfNotNull(city, countryName).joinToString(", ").ifEmpty { null }
-}
+private fun Address.shortName(): String? =
+    formatPlaceName(locality = locality, district = subAdminArea, region = adminArea, country = countryName)
