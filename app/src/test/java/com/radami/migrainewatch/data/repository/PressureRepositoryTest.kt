@@ -2,6 +2,7 @@ package com.radami.migrainewatch.data.repository
 
 import com.radami.migrainewatch.data.local.dao.PressureReadingDao
 import com.radami.migrainewatch.data.model.PressureReading
+import com.radami.migrainewatch.data.model.ReadingPlace
 import com.radami.migrainewatch.data.preferences.AppSettings
 import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.data.preferences.SettingsOrigin
@@ -26,6 +27,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -39,6 +42,7 @@ import java.time.Instant
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.toKotlinInstant
+import kotlin.time.Instant as KotlinInstant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PressureRepositoryTest {
@@ -82,6 +86,13 @@ class PressureRepositoryTest {
 
         /** Enough callers that a fetch per caller would be unmistakable in the count. */
         const val OVERLAPPING_CALLERS = 5
+
+        /** Where each city's readings are stored. */
+        val BERLIN_PLACE = ReadingPlace(BERLIN_LAT, BERLIN_LON)
+        val KATHMANDU_PLACE = ReadingPlace(KATHMANDU.lat, KATHMANDU.lon)
+
+        /** Mirrors the repository's retention, which is private to it. */
+        const val PLACE_RETENTION_DAYS = 90L
     }
 
     private val dao = mockk<PressureReadingDao>(relaxed = true)
@@ -132,7 +143,7 @@ class PressureRepositoryTest {
     /** Skips the archive gap fill (triggered when stored history is over 30 days old). */
     private fun stubRecentHistory() {
         val now = Instant.now()
-        coEvery { dao.getLatestHistorical(any()) } returns PressureReading(now.toKotlinInstant(), 1013f, 1000f, now.toKotlinInstant())
+        coEvery { dao.getLatestHistorical(any(), any(), any()) } returns PressureReading(now.toKotlinInstant(), 1013f, 1000f, now.toKotlinInstant())
     }
 
     @Test
@@ -143,7 +154,7 @@ class PressureRepositoryTest {
         repository.refresh()
 
         coVerify { forecastApi.getForecast(BERLIN_LAT, BERLIN_LON, timezone = BERLIN.timezone) }
-        coVerify { dao.replaceSeries(any(), any(), any()) }
+        coVerify { dao.replaceSeries(any(), any(), any(), any()) }
     }
 
     /**
@@ -165,7 +176,7 @@ class PressureRepositoryTest {
         )
         stubRecentHistory()
         val stored = slot<List<PressureReading>>()
-        coEvery { dao.replaceSeries(capture(stored), any(), any()) } just Runs
+        coEvery { dao.replaceSeries(any(), capture(stored), any(), any()) } just Runs
 
         repository.refresh()
 
@@ -235,9 +246,9 @@ class PressureRepositoryTest {
 
         repository.refresh()
 
-        coVerify(exactly = 1) { dao.replaceSeries(any(), any(), any()) }
-        coVerify(exactly = 0) { dao.deleteForecast(any()) }
-        coVerify(exactly = 0) { dao.insertForecast(any()) }
+        coVerify(exactly = 1) { dao.replaceSeries(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { dao.deleteForecast(any(), any(), any()) }
+        coVerify(exactly = 0) { dao.insertRows(any()) }
     }
 
     /**
@@ -266,7 +277,7 @@ class PressureRepositoryTest {
         callers.awaitAll()
 
         assertEquals(1, fetches.get())
-        coVerify(exactly = 1) { dao.replaceSeries(any(), any(), any()) }
+        coVerify(exactly = 1) { dao.replaceSeries(any(), any(), any(), any()) }
     }
 
     /** A finished refresh is not one to join: the next caller starts a fetch of its own. */
@@ -296,21 +307,115 @@ class PressureRepositoryTest {
     }
 
     /**
-     * Must discard old rows, not overlay the new city: Berlin and Kathmandu grids never agree,
-     * so leftover rows would interleave into a bogus series. Asserted on calls, not observed
-     * state, for the same reason as the atomicity test above.
+     * Readings belong to their place, so a move writes the new place's series beside the old
+     * one. Berlin and Kathmandu grids never agree, but they no longer share a key to collide on.
      */
     @Test
-    fun `moving replaces the stored series rather than merging into it`() = runTest {
+    fun `moving stores the new place's series beside the old one`() = runTest {
         coEvery { forecastApi.getForecast(any(), any(), timezone = any()) } returns response()
         stubRecentHistory()
 
         settings.value = AppSettings(location = KATHMANDU)
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { dao.replaceAllReadings(any(), any()) }
-        coVerify(exactly = 0) { dao.deleteAllReadings() }
-        coVerify(exactly = 0) { dao.replaceSeries(any(), any(), any()) }
+        coVerify(exactly = 1) { dao.replaceSeries(KATHMANDU_PLACE, any(), any(), any()) }
+        coVerify(exactly = 0) { dao.deletePlace(BERLIN_LAT, BERLIN_LON) }
+    }
+
+    /**
+     * Issue #17. A move saved while no repository was watching, such as by a background wake
+     * in a fresh process, is where the app starts. The watch never sees it change, so the next
+     * refresh has to fetch for it on its own, and store under it.
+     */
+    @Test
+    fun `a move saved before the repository started is fetched for the new place`() = runTest {
+        coEvery { forecastApi.getForecast(any(), any(), timezone = any()) } returns response()
+        stubRecentHistory()
+
+        every { prefs.settings } returns MutableStateFlow(AppSettings(location = KATHMANDU))
+        val freshProcessRepository = PressureRepository(dao, forecastApi, archiveApi, prefs, refreshScope)
+
+        freshProcessRepository.refresh()
+
+        coVerify { forecastApi.getForecast(KATHMANDU.lat, KATHMANDU.lon, timezone = KATHMANDU.timezone) }
+        coVerify(exactly = 1) { dao.replaceSeries(KATHMANDU_PLACE, any(), any(), any()) }
+    }
+
+    /** Screens see the saved place's readings, and switch to the new place's on a move. */
+    @Test
+    fun `readings follow the saved place`() = runTest {
+        val now = Instant.now().toKotlinInstant()
+        val berlinReadings = listOf(PressureReading(now, 1013f, 1000f, now))
+        every { dao.getReadingsInRange(BERLIN_LAT, BERLIN_LON, any(), any()) } returns flowOf(berlinReadings)
+        every { dao.getReadingsInRange(KATHMANDU.lat, KATHMANDU.lon, any(), any()) } returns flowOf(emptyList())
+
+        val readings = repository.getReadingsInRange(now, now)
+        assertEquals(berlinReadings, readings.first())
+
+        settings.value = AppSettings(location = KATHMANDU)
+        assertEquals(emptyList<PressureReading>(), readings.first())
+    }
+
+    /**
+     * Rows stored before readings carried a place all belong to the location saved then, since
+     * a move used to delete every row. They're handed to it on first start, so no history is lost.
+     */
+    @Test
+    fun `rows stored before places are claimed for the saved location`() = runTest {
+        coVerify(exactly = 1) { dao.claimUnassigned(BERLIN_LAT, BERLIN_LON) }
+    }
+
+    /** Defaults standing in for an unreadable store aren't the saved location; claim nothing. */
+    @Test
+    fun `rows stored before places are not claimed while settings can't be read`() = runTest {
+        every { prefs.settings } returns MutableStateFlow(FALLBACK_SETTINGS)
+        PressureRepository(dao, forecastApi, archiveApi, prefs, refreshScope)
+
+        // The one claim is the shared repository's, built in setup with Berlin readable.
+        coVerify(exactly = 1) { dao.claimUnassigned(any(), any()) }
+    }
+
+    /** A place left more than 90 days ago is deleted after each stored fetch; the current one never is. */
+    @Test
+    fun `a stored fetch prunes places left more than 90 days ago`() = runTest {
+        coEvery { forecastApi.getForecast(any(), any(), timezone = any()) } returns response()
+        stubRecentHistory()
+        val cutoff = slot<KotlinInstant>()
+        coEvery { dao.deletePlacesLeftBefore(BERLIN_LAT, BERLIN_LON, capture(cutoff)) } just Runs
+
+        val before = Instant.now().toKotlinInstant()
+        repository.refresh()
+
+        assertEquals(PLACE_RETENTION_DAYS, (before - cutoff.captured).inWholeDays)
+    }
+
+    /** Offline, nothing is pruned: a failed fetch says nothing about which places are left. */
+    @Test
+    fun `a failed fetch prunes nothing`() = runTest {
+        coEvery { forecastApi.getForecast(any(), any(), timezone = any()) } throws IOException("offline")
+        stubRecentHistory()
+
+        repository.refresh()
+
+        coVerify(exactly = 0) { dao.deletePlacesLeftBefore(any(), any(), any()) }
+    }
+
+    /**
+     * A GPS fix arrives without a zone. Rows fetched before the zone was known may sit on
+     * another hour grid, so the place's rows are replaced rather than overwritten by hour.
+     */
+    @Test
+    fun `a location without a known zone replaces its place's rows`() = runTest {
+        coEvery { forecastApi.getForecast(any(), any(), timezone = any()) } returns
+            response().copy(timezone = BERLIN.timezone)
+
+        every { prefs.settings } returns MutableStateFlow(AppSettings(location = BERLIN_GPS_FIX))
+        val gpsRepository = PressureRepository(dao, forecastApi, archiveApi, prefs, refreshScope)
+
+        gpsRepository.refresh()
+
+        coVerify(exactly = 1) { dao.replacePlace(BERLIN_PLACE, any(), any()) }
+        coVerify(exactly = 0) { dao.replaceSeries(any(), any(), any(), any()) }
     }
 
     /** Where the data already is. Refetching for it on every start would be a fetch for nothing. */
@@ -388,7 +493,6 @@ class PressureRepositoryTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { forecastApi.getForecast(any(), any(), timezone = any()) }
-        coVerify(exactly = 0) { dao.replaceAllReadings(any(), any()) }
     }
 
     /** Same, when the very first read at startup is the one that failed. */
@@ -405,7 +509,6 @@ class PressureRepositoryTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { forecastApi.getForecast(any(), any(), timezone = any()) }
-        coVerify(exactly = 0) { dao.replaceAllReadings(any(), any()) }
     }
 
     @Test
@@ -440,8 +543,8 @@ class PressureRepositoryTest {
 
         repository.refresh()
 
-        coVerify(exactly = 0) { dao.replaceSeries(any(), any(), any()) }
-        coVerify(exactly = 0) { dao.replaceAllReadings(any(), any()) }
+        coVerify(exactly = 0) { dao.replaceSeries(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { dao.replacePlace(any(), any(), any()) }
     }
 
     /**
@@ -483,21 +586,22 @@ class PressureRepositoryTest {
 
         assertEquals(RefreshState.NoReadings, repository.refresh())
 
-        coVerify(exactly = 0) { dao.replaceSeries(any(), any(), any()) }
-        coVerify(exactly = 0) { dao.deleteForecast(any()) }
+        coVerify(exactly = 0) { dao.replaceSeries(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { dao.deleteForecast(any(), any(), any()) }
     }
 
-    /** And a move with nothing to move to leaves the old city's readings rather than the table empty. */
+    /** And a move with nothing to move to deletes nothing, for the old place or the new one. */
     @Test
-    fun `a move whose response is empty does not clear the stored series`() = runTest {
+    fun `a move whose response is empty deletes nothing`() = runTest {
         coEvery { forecastApi.getForecast(any(), any(), timezone = any()) } returns emptyResponse()
         stubRecentHistory()
 
         settings.value = AppSettings(location = KATHMANDU)
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { dao.replaceAllReadings(any(), any()) }
-        coVerify(exactly = 0) { dao.deleteAllReadings() }
+        coVerify(exactly = 0) { dao.deletePlace(any(), any()) }
+        coVerify(exactly = 0) { dao.replacePlace(any(), any(), any()) }
+        coVerify(exactly = 0) { dao.deleteForecast(any(), any(), any()) }
     }
 
     /**
@@ -506,11 +610,11 @@ class PressureRepositoryTest {
      */
     @Test
     fun `a storage failure on the way to the network is not thrown out of refresh`() = runTest {
-        coEvery { dao.getLatestHistorical(any()) } throws IllegalStateException("database closed")
+        coEvery { dao.getLatestHistorical(any(), any(), any()) } throws IllegalStateException("database closed")
         coEvery { forecastApi.getForecast(any(), any(), timezone = any()) } returns response()
 
         assertEquals(RefreshState.Updated, repository.refresh())
-        coVerify(exactly = 1) { dao.replaceSeries(any(), any(), any()) }
+        coVerify(exactly = 1) { dao.replaceSeries(any(), any(), any(), any()) }
     }
 
     /**
@@ -535,27 +639,27 @@ class PressureRepositoryTest {
     }
 
     /**
-     * A move must wait out the fetch it replaces, not just cancel it: Room's write can't be
-     * interrupted mid-transaction, so a cancelled-but-still-writing fetch could land the old
-     * city's data on top of the new one. [NonCancellable] simulates that uninterruptible write.
+     * Room's write can't be interrupted mid-transaction, so a fetch superseded by a move may
+     * still finish writing. It must land under the old place, never the new one. [NonCancellable]
+     * simulates that uninterruptible write.
      */
     @Test
-    fun `a move waits for the fetch it supersedes to finish writing`() = runTest {
+    fun `a fetch superseded by a move writes under its own place`() = runTest {
         stubRecentHistory()
         coEvery { forecastApi.getForecast(any(), any(), timezone = any()) } returns response()
 
         val berlinWriteReached = CompletableDeferred<Unit>()
         val releaseBerlinWrite = CompletableDeferred<Unit>()
-        val writes = Collections.synchronizedList(mutableListOf<String>())
+        val writes = Collections.synchronizedList(mutableListOf<ReadingPlace>())
 
-        coEvery { dao.replaceSeries(any(), any(), any()) } coAnswers {
+        coEvery { dao.replaceSeries(BERLIN_PLACE, any(), any(), any()) } coAnswers {
             withContext(NonCancellable) {
                 berlinWriteReached.complete(Unit)
                 releaseBerlinWrite.await()
-                writes.add("berlin")
+                writes.add(BERLIN_PLACE)
             }
         }
-        coEvery { dao.replaceAllReadings(any(), any()) } coAnswers { writes.add("kathmandu") }
+        coEvery { dao.replaceSeries(KATHMANDU_PLACE, any(), any(), any()) } coAnswers { writes.add(KATHMANDU_PLACE) }
 
         val ordinary = async { repository.refresh() }
         berlinWriteReached.await()
@@ -567,6 +671,6 @@ class PressureRepositoryTest {
         ordinary.await()
         advanceUntilIdle()
 
-        assertEquals(listOf("berlin", "kathmandu"), writes.toList())
+        assertEquals(listOf(BERLIN_PLACE, KATHMANDU_PLACE), writes.toList())
     }
 }

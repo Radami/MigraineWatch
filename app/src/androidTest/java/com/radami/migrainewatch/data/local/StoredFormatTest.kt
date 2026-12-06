@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.radami.migrainewatch.data.model.NotifiedAlert
 import com.radami.migrainewatch.data.model.PressureReading
+import com.radami.migrainewatch.data.model.ReadingPlace
 import com.radami.migrainewatch.data.model.SymptomEntry
 import com.radami.migrainewatch.di.DatabaseModule
 import com.radami.migrainewatch.domain.Severity
@@ -31,6 +32,9 @@ class StoredFormatTest {
     private companion object {
         /** The file existing installs keep their data in. */
         const val DATABASE_NAME = "migraine_watch.db"
+
+        /** Where the reading was fetched for; stored as two real numbers beside it. */
+        val PLACE = ReadingPlace(latitude = 52.52, longitude = 13.41)
 
         /** Quarter past six UTC and a quarter second, so millisecond precision is pinned too. */
         const val READING_AT_MILLIS = 1787552100250L
@@ -131,12 +135,14 @@ class StoredFormatTest {
 
     @Test
     fun aReadingIsStoredAsEpochMillisecondsAndRealNumbers() {
-        withAppDatabase { it.pressureReadingDao().insertHistorical(listOf(reading)) }
+        withAppDatabase { it.pressureReadingDao().insertHistorical(PLACE, listOf(reading)) }
 
         val row = withRawDatabase { it.singleRow("pressure_readings") }
 
         assertEquals(
             mapOf(
+                "latitude" to PLACE.latitude,
+                "longitude" to PLACE.longitude,
                 "dateTime" to READING_AT_MILLIS,
                 "pressureMsl" to PRESSURE_MSL.toDouble(),
                 "surfacePressure" to SURFACE_PRESSURE.toDouble(),
@@ -191,6 +197,8 @@ class StoredFormatTest {
         createSchema()
         withRawDatabase { db ->
             db.insertOrThrow("pressure_readings", null, ContentValues().apply {
+                put("latitude", PLACE.latitude)
+                put("longitude", PLACE.longitude)
                 put("dateTime", READING_AT_MILLIS)
                 put("pressureMsl", PRESSURE_MSL)
                 put("surfacePressure", SURFACE_PRESSURE)
@@ -199,7 +207,9 @@ class StoredFormatTest {
         }
 
         val readBack = withAppDatabase {
-            it.pressureReadingDao().getReadingsInRange(reading.dateTime, reading.dateTime).first()
+            it.pressureReadingDao()
+                .getReadingsInRange(PLACE.latitude, PLACE.longitude, reading.dateTime, reading.dateTime)
+                .first()
         }
 
         assertEquals(listOf(reading), readBack)

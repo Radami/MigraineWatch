@@ -742,15 +742,15 @@ settings:
 
 ### 5.2 `PressureRepository`
 
-**`PressureRepository` owns the stored pressure series: it fetches it, writes it, and refetches
-it when the location changes.** Most of its rules exist so that a screen watching the table
-never sees a half-written or mixed-up series.
+**`PressureRepository` owns the stored pressure series: it fetches it, writes it, and keeps one
+per place.** Most of its rules exist so that a screen watching the table never sees a
+half-written or mixed-up series.
 
 ```kotlin
 class PressureRepository {
     val refreshState: StateFlow<RefreshState>                  // how the last fetch ended
     suspend fun refresh(): RefreshState                        // fetch now, or join the one running
-    fun getReadingsInRange(from: Instant, to: Instant): Flow<List<PressureReading>>
+    fun getReadingsInRange(from: Instant, to: Instant): Flow<List<PressureReading>> // the saved place's
     suspend fun isForecastStale(): Boolean                     // is the stored forecast over 1 h old?
 }
 ```
@@ -758,15 +758,48 @@ class PressureRepository {
 The examples below follow one user. They live in Berlin and refresh on **Tuesday 1 December
 2026 at 12:00**.
 
+#### Readings belong to a place
+
+**Every stored reading carries the place it was fetched for, and every read and write names
+one.** A place is the saved location's exact latitude and longitude. A location change deletes
+nothing: it only changes which place is read.
+
+Why: the app no longer has to notice a move for the data to stay right. A move saved while
+nothing was watching, such as by a background wake in a fresh process, is fetched by the next
+refresh, which always reads the saved location. Before, such a move merged the new place's
+forecast into the old place's history (issue #17).
+
+| Change | Same place? | What happens |
+|---|---|---|
+| Berlin → Kathmandu | No | Kathmandu's series is fetched beside Berlin's |
+| Kathmandu → back to Berlin | Yes, Berlin's again | Berlin's rows are read again, and the gap filled |
+| Berlin renamed "Berlin, Germany" | Yes | Nothing |
+| A GPS fix's zone is resolved | Yes | Nothing: the rows were fetched for that zone already |
+
+After a move, screens switch to the new place's rows at once. They are empty until its first
+fetch lands, which a screen shows as loading. That's correct: there is no forecast for the new
+place yet, and showing the old place's would be wrong.
+
+**Places left behind are deleted after 90 days.** A place is fetched hourly while it's current,
+so its newest fetch is when the user left it. After each stored fetch, every other place whose
+newest fetch is older than 90 days is deleted. Within that, a trip and back reuses the home
+series.
+
+**Rows stored before readings carried a place are claimed on first start.** `MIGRATION_3_4`
+marks them as place (0, 0), `ReadingPlace.Unassigned`, since a migration can't read the
+settings. On first start the repository hands them to the saved location. That's safe because a
+location change used to delete every row: they all belong to it. Reads and fetches wait for the
+claim.
+
 #### What one fetch does
 
 ```mermaid
 flowchart TD
-    start["fetch(mode)"] --> loc{"Location set?"}
+    start["refresh()"] --> loc{"Location set?"}
     loc -- "no" --> noLoc["NoLocation"]
-    loc -- "yes" --> gap{"KeepHistory?"}
+    loc -- "yes" --> gap{"Zone known?<br/>(KeepHistory)"}
     gap -- "yes" --> fill["Fill any gap from the archive<br/>(a failure is only logged)"]
-    gap -- "no, a move" --> forecast
+    gap -- "no (ReplacePlace)" --> forecast
     fill --> forecast["Fetch 30 days back + 7 ahead"]
     forecast -- "call fails" --> failed["Failed"]
     forecast --> empty{"Any readings?"}
@@ -774,6 +807,7 @@ flowchart TD
     empty -- "yes" --> write["Write in one transaction,<br/>as the mode says"]
     write --> zone["Zone was unknown?<br/>Store the one Open-Meteo resolved"]
     zone --> updated["Updated"]
+    updated --> prune["Delete places left over 90 days ago<br/>(a failure is only logged)"]
 ```
 
 The result is published on `refreshState`, which lets a screen with an empty table say why:
@@ -805,10 +839,12 @@ cancels only the screen's wait; the hourly job still gets its result.
 
 #### Two ways to write a fetch
 
+Both modes write only the fetched place's rows.
+
 | Mode | Used for | What it writes |
 |---|---|---|
-| `KeepHistory` | Every ordinary refresh | Keeps older history, rewrites what was fetched |
-| `ReplaceEverything` | After a location change | Deletes every row, then writes the fetch |
+| `KeepHistory` | Every refresh once the zone is known | Keeps older history, rewrites what was fetched |
+| `ReplacePlace` | While the place's zone is unknown | Deletes the place's rows, then writes the fetch |
 
 **`KeepHistory`** splits the fetch at the moment of the refresh. Hours before it are history and
 overwrite stored rows for the same hour. Hours from it on are the forecast: all stored forecast
@@ -823,44 +859,46 @@ stored after   kept│  same hours overwritten    │  old forecast deleted,
                    │                            │  new one written
 ```
 
-**`ReplaceEverything`** is needed because overwriting by hour fails when the hour grid moves.
-Say the user moves from Berlin to Kathmandu, which is 5:45 ahead of UTC. Kathmandu's hours fall
-at a quarter past each UTC hour, so no new row shares a timestamp with an old one:
+**`ReplacePlace`** is needed because overwriting by hour fails when the hour grid moves. A GPS
+fix in Kathmandu, saved by an older version, was fetched under a `"UTC"` request: its rows fall
+on whole UTC hours. Kathmandu is 5:45 ahead of UTC, so once its zone is known, its hours fall at
+a quarter past each UTC hour, and no new row shares a timestamp with an old one:
 
 ```
-UTC        10:00   10:15   11:00   11:15
-Berlin       ●               ●            old rows
-Kathmandu            ○               ○    new rows: nothing to overwrite
+UTC          10:00   10:15   11:00   11:15
+under "UTC"    ●               ●            old rows
+Kathmandu              ○               ○    new rows: nothing to overwrite
 ```
 
-Old and new rows would interleave forever, so the whole table is replaced instead.
+Old and new rows would interleave forever, so while the zone is unknown, the place's rows are
+replaced instead. Different places never share rows, so this never touches another place.
 
 **Both modes write in one transaction.** Screens watch the table live. A series deleted but not
 yet rewritten would look to them like one that never arrived.
 
 #### Reacting to a location change
 
-**The repository watches the stored location itself, and refetches with `ReplaceEverything`
-when it changes.** It owns the series, so it owns the reaction to the series' place changing.
+**The repository watches the saved location, and fetches as soon as its place changes.** This
+is only a head start. Correctness doesn't depend on it: any refresh fetches for the saved place.
 
-- It watches latitude, longitude and zone. Renaming the place doesn't refetch.
-- Its starting value is skipped: the stored series already belongs to it.
+- It watches latitude and longitude only. A new name or a resolved zone doesn't refetch.
+- Its starting value is skipped: the usual refreshes fetch for it.
 - Onboarding's first location goes through the same path.
-- **A move cancels the running fetch and waits for it to stop** before starting. Otherwise the
-  old fetch could still write Berlin's readings after Kathmandu's.
+- **A move cancels the running fetch for the old place and waits for it to stop** before
+  starting. Its writes would be harmless, since they land under Berlin, but its outcome must not
+  be published over Kathmandu's.
 
 ```
 Tue 12:00:00  hourly job starts fetch A for Berlin
 Tue 12:00:01  user picks Kathmandu      → cancel A, wait until it has stopped
-Tue 12:00:01  fetch B starts, ReplaceEverything, for Kathmandu
+Tue 12:00:01  fetch B starts for Kathmandu
 Tue 12:00:03  fetch B stores readings   → refreshState = Updated
 ```
 
 The hourly job, which was waiting on A, gets `InFlight`: its fetch was replaced, not failed.
 
-A location saved without a zone (a GPS fix) is fetched with `timezone=auto`. The zone Open-Meteo
-resolves is then stored, which counts as a change, so the series is fetched once more from
-scratch. See [§6](#6-time-and-time-zones).
+A location saved without a zone (a GPS fix) is fetched with `timezone=auto`, and the zone
+Open-Meteo resolves is then stored. See [§6](#6-time-and-time-zones).
 
 #### Filling gaps from the archive
 
@@ -870,16 +908,16 @@ that, the gap is filled from the archive first.**
 | Situation on Tue 1 Dec 12:00 | Archive request |
 |---|---|
 | Newest history: Sat 17 Oct (the app was unused for 45 days) | 17 Oct → 1 Nov |
-| No history (first run) | 2 Oct → 1 Nov (60 days back) |
+| No history (first fetch for this place) | 2 Oct → 1 Nov (60 days back) |
 | Newest history: Tue 1 Dec 11:00 | None |
 
-The gap fill is skipped on a move: the old place's history is being thrown away anyway. A failed
-gap fill is only logged. It thins the chart; it isn't a failed refresh.
+The gap fill is skipped while the zone is unknown: `ReplacePlace` deletes the place's rows
+anyway. A failed gap fill is only logged. It thins the chart; it isn't a failed refresh.
 
 #### Empty responses are never written
 
 **A fetch with no readings writes nothing and returns `NoReadings`.** Both modes delete before
-they write. Writing an empty result would wipe the forecast, or, on a move, the whole table.
+they write. Writing an empty result would wipe the forecast, or the place's whole series.
 
 #### Is the forecast stale?
 
@@ -895,7 +933,7 @@ The Pressure screen and the iOS foreground refresh both check it before fetching
 
 ### 5.3 Database
 
-Room KMP, file `migraine_watch.db`, version 3.
+Room KMP, file `migraine_watch.db`, version 4.
 
 **No build ever falls back to wiping the database.** A missing migration should crash in
 development, not delete a user's symptom log. Schemas are exported to `shared/schemas/` and
@@ -903,11 +941,18 @@ committed, and every version bump needs a migration and a test.
 
 | Table | Key | Holds |
 |---|---|---|
-| `pressure_readings` | `dateTime` | One hour's pressure, and when it was fetched |
+| `pressure_readings` | `(latitude, longitude, dateTime)` | One hour's pressure at one place, and when it was fetched |
 | `symptom_entries` | `date` (ISO string) | One entry per day ([below](#symptom-entries)) |
 | `notified_alerts` | `(startDateTime, direction)` | Warnings sent or queued ([below](#notified-alerts)) |
 
 Instants are stored as epoch milliseconds.
+
+`MIGRATION_3_4` added the place to `pressure_readings`. SQLite can't change a primary key in
+place, so the table is rebuilt, and existing rows are kept as place (0, 0) until claimed
+([§5.2](#readings-belong-to-a-place)).
+
+The entity is `PressureReadingRow`. Everything outside the data layer sees `PressureReading`,
+the same row without its place: queries return it directly.
 
 #### Symptom entries
 
@@ -1022,16 +1067,16 @@ Any other exception is a bug, and is left to surface.
 for it.
 
 The defaults hold (0, 0) too, so a failed read also emits it. That must not look like a move,
-or the real location coming back would look like a second one: the series would be replaced,
-and history older than 30 days lost for good. So the fallback carries `origin = FALLBACK`, and
-the location watch skips it before checking for a change:
+or the screens would switch to an empty place, and the real location coming back would fetch
+again. So the fallback carries `origin = FALLBACK`, and both the location watch and the
+readings the screens see skip it:
 
 | Location watch sees | Treated as |
 |---|---|
 | Berlin (at startup) | Where the data already is: nothing to do |
 | (0, 0), `FALLBACK` | Skipped |
 | Berlin, `STORED` | Same as before: nothing to do |
-| Kathmandu, `STORED` | A move: refetch with `ReplaceEverything` |
+| Kathmandu, `STORED` | A move: fetch for Kathmandu |
 
 #### Zones not known yet
 
@@ -1067,18 +1112,19 @@ the app looks the zone up on its first fetch:
 ```
 Tue 12:00:00  GPS fix saved: 27.71, 85.32, timezone ""      → days counted in the device zone
 Tue 12:00:00  forecast requested with timezone=auto
+Tue 12:00:02  forecast stored, replacing the place's rows    (ReplacePlace)
 Tue 12:00:02  response names "Asia/Kathmandu"               → adoptTimezone stores it
-Tue 12:00:02  the stored location changed                   → one ReplaceEverything refetch
-Tue 12:00:04  forecast stored                               → days counted in Kathmandu time
+                                                            → days counted in Kathmandu time
 ```
 
 - **An unknown zone is stored as `""`** (`UNKNOWN_TIMEZONE`). Older installs stored `"UTC"` for
   this, which is read as unknown too.
 - **`adoptTimezone` only writes if the location is still the same.** A lookup that finishes
   after the user picked somewhere else must not relabel the new place.
-- **The refetch is deliberate.** Rows fetched before the zone was known, such as under the
-  legacy `"UTC"` request, can sit on another hour grid where the offset isn't whole hours
-  ([§5.2](#two-ways-to-write-a-fetch)).
+- **The fetch with an unknown zone replaces the place's rows.** Rows fetched before the zone
+  was known, such as under the legacy `"UTC"` request, can sit on another hour grid where the
+  offset isn't whole hours ([§5.2](#two-ways-to-write-a-fetch)). The `"auto"` request already
+  returns the resolved zone's grid, so storing the zone needs no second fetch.
 - **Until the zone is known, the app counts in the device's zone.** An unknown zone almost
   always means a GPS fix, so the user is there.
 
@@ -1493,6 +1539,7 @@ iOS development always uses the live API.
 | A warning is recorded only once it reached the system | Otherwise a lost post is never retried | [§4.4](#44-android-check-at-fire-time) |
 | The notification switch never mirrors the permission | Otherwise one denial turns warnings off for good | [§4.6](#46-notification-permission-intent-vs-capability) |
 | An empty fetch is never written | It would wipe the stored series | [§5.2](#empty-responses-are-never-written) |
+| Every reading read or written names its place | A move must never mix two places' series | [§5.2](#readings-belong-to-a-place) |
 | Directions and severities are stored by wire name | Renaming an enum mustn't change stored data | [§5.3](#directions-are-stored-by-wire-name) |
 | Cancellation always propagates | A superseded fetch mustn't write | [§9](#9-error-handling) |
 | Dates and times use the location's zone, passed in | Days must turn at the place's midnight | [§6](#6-time-and-time-zones) |
