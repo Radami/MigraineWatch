@@ -8,6 +8,7 @@ import com.radami.migrainewatch.data.preferences.UNKNOWN_TIMEZONE
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.data.remote.GeocodingApi
 import com.radami.migrainewatch.data.remote.dto.GeocodingResult
+import com.radami.migrainewatch.logging.Logger
 import com.radami.migrainewatch.notifications.NotificationPermissionState
 import com.radami.migrainewatch.ui.UiDependencies
 import com.radami.migrainewatch.ui.platform.NotificationPermissions
@@ -40,6 +41,8 @@ class OnboardingViewModel(
 ) : ViewModel() {
 
     companion object {
+        private const val TAG = "Onboarding"
+
         /** The shortest query worth sending; one letter matches too many places to be useful. */
         const val MIN_QUERY_LENGTH = 2
 
@@ -89,6 +92,7 @@ class OnboardingViewModel(
                 _uiState.update { it.copy(searchResults = resp.results ?: emptyList(), isSearching = false) }
             }
             .onFailure { error ->
+                Logger.e(TAG, "City search failed", error)
                 _uiState.update { it.copy(isSearching = false, error = error.message) }
             }
     }
@@ -103,6 +107,7 @@ class OnboardingViewModel(
             }.onSuccess {
                 finishSetup()
             }.onFailure {
+                Logger.e(TAG, "Could not save the GPS location", it)
                 _uiState.value = _uiState.value.copy(isSaving = false, error = it.message)
             }
         }
@@ -125,6 +130,7 @@ class OnboardingViewModel(
             }.onSuccess {
                 finishSetup()
             }.onFailure {
+                Logger.e(TAG, "Could not save the selected city", it)
                 _uiState.value = _uiState.value.copy(isSaving = false, error = it.message)
             }
         }
