@@ -524,13 +524,14 @@ cancelled. Lower it and a new one is scheduled.
 
 Each run:
 
-1. Reads the settings, the events in the forecast (`PressureAlertUseCase.currentAlerts`) and the
+1. Clears the warnings of a place the user has left ([below](#warnings-belong-to-a-place)).
+2. Reads the settings, the events in the forecast (`PressureAlertUseCase.currentAlerts`) and the
    warnings sent in the last 7 days (`notified_alerts`). Rows dated after now are skipped: on
    iOS they are warnings still queued, not sent ([§4.5](#45-ios-decide-at-schedule-time)).
-2. Asks `AlertNotificationDecider.decide()` which warnings should be queued.
-3. Cancels queued warnings missing from that list, and schedules every warning in it.
-4. Deletes history rows older than 30 days.
-5. Reports the outcome on `results`: `Success(pending, cancelled)` or `Failed`. The debug
+3. Asks `AlertNotificationDecider.decide()` which warnings should be queued.
+4. Cancels queued warnings missing from that list, and schedules every warning in it.
+5. Deletes history rows older than 30 days.
+6. Reports the outcome on `results`: `Success(pending, cancelled)` or `Failed`. The debug
    settings show it.
 
 Three details:
@@ -543,6 +544,39 @@ Three details:
   cancelled and the new one scheduled.
 - **A failure never reaches the caller.** It is logged and reported as `Failed`; the next
   trigger tries again.
+
+#### Warnings belong to a place
+
+**When the saved location moves, every queued warning is cancelled and the sent history is
+forgotten.**
+
+An event is matched by direction and time alone ([§4.3](#event-identity)), not by place. So
+without this, a warning sent for Berlin would count as already sent for an overlapping Zurich
+drop, and the Zurich drop would never be announced.
+
+The preferences keep the place the warnings were worked out for (`warningsPlace`,
+[§5.4](#54-preferences)). Step 1 compares it with the saved location:
+
+| Saved location | `warningsPlace` | What step 1 does |
+|---|---|---|
+| Zurich | Berlin | Cancel all queued, delete all history, record Zurich |
+| Zurich | Zurich | Nothing |
+| Zurich | none | Record Zurich, keep everything (first run after an upgrade) |
+| none set | Berlin | Nothing |
+| fallback settings | any | Nothing |
+
+- **Clear first, then record.** If the clear fails part way, Berlin stays recorded and the next
+  run clears again.
+- **Clear before reading the history.** Otherwise the run that notices the move would still
+  read Berlin's warnings, and suppress Zurich's.
+- **No location and fallback settings say nothing about where the user is**, so they never
+  clear.
+- The check runs on every reconcile rather than on a settings watch, so it holds across
+  processes: a move saved while the app was closed is caught by the next run, whatever starts
+  it.
+
+Notifications already showing for Berlin stay in the tray. Only what is queued and the
+history are cleared.
 
 ### 4.3 `AlertNotificationDecider` — what should be queued
 
@@ -966,6 +1000,8 @@ was created and updated. Triggers are stored comma-joined, in the order the pick
 - `notifiedDateTime` is when the user was told. On iOS it can be in the future: the warning is
   queued, not yet shown ([§4.5](#45-ios-decide-at-schedule-time)).
 - `thresholdHpa` is kept for debugging only. Matching never reads it.
+- **Rows carry no place.** A move deletes them all instead
+  ([§4.2](#warnings-belong-to-a-place)).
 
 **History is read by `notifiedDateTime`, never by the event's start.** An underway event is
 recorded with a start that is already hours old. Filtering on the start made such a record
@@ -999,6 +1035,7 @@ data class AppSettings(
     val notificationPermissionRequested: Boolean,  // the Android dialog was shown; default false
     val onboardingComplete: Boolean,               // default false
     val location: LocationData,
+    val warningsPlace: ReadingPlace?,              // where the warnings were worked out; null until first set
     val origin: SettingsOrigin                     // STORED, or FALLBACK while the store can't be read
 )
 
@@ -1025,6 +1062,10 @@ AppSettings(
 
 `notificationsEnabled` is the user's intent only, never the OS permission
 ([§4.6](#46-notification-permission-intent-vs-capability)).
+
+`warningsPlace` is written only by `AlertReconciler`, as two keys, `warnings_lat` and
+`warnings_lon`. It is null unless both are stored
+([§4.2](#warnings-belong-to-a-place)).
 
 #### Reading never stops
 
@@ -1540,6 +1581,7 @@ iOS development always uses the live API.
 | The notification switch never mirrors the permission | Otherwise one denial turns warnings off for good | [§4.6](#46-notification-permission-intent-vs-capability) |
 | An empty fetch is never written | It would wipe the stored series | [§5.2](#empty-responses-are-never-written) |
 | Every reading read or written names its place | A move must never mix two places' series | [§5.2](#readings-belong-to-a-place) |
+| A move clears warnings before history is read | A Berlin warning must never suppress Zurich's | [§4.2](#warnings-belong-to-a-place) |
 | Directions and severities are stored by wire name | Renaming an enum mustn't change stored data | [§5.3](#directions-are-stored-by-wire-name) |
 | Cancellation always propagates | A superseded fetch mustn't write | [§9](#9-error-handling) |
 | Dates and times use the location's zone, passed in | Days must turn at the place's midnight | [§6](#6-time-and-time-zones) |
