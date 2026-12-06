@@ -1,6 +1,16 @@
 package com.radami.migrainewatch.ui.screens.onboarding
 
 import com.radami.migrainewatch.data.location.PlaceNamer
+import com.radami.migrainewatch.data.location.DevicePosition
+import com.radami.migrainewatch.data.preferences.CURRENT_LOCATION_NAME
+import com.radami.migrainewatch.data.preferences.LocationData
+import com.radami.migrainewatch.data.preferences.LocationSource
+import com.radami.migrainewatch.data.preferences.UNKNOWN_TIMEZONE
+import com.radami.migrainewatch.notifications.NotificationPermissionState
+import io.mockk.slot
+import org.junit.Assert.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Instant
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.data.remote.GeocodingApi
 import com.radami.migrainewatch.data.remote.dto.GeocodingResponse
@@ -28,6 +38,7 @@ import org.junit.Test
 /**
  * The city search sends a query only once typing pauses, and only the latest query's answer is
  * shown: replies arrive out of order, and an older, slower one must not replace newer results.
+ * Whatever the user picks is saved with when it was picked, and a device position by its name.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OnboardingViewModelTest {
@@ -36,11 +47,24 @@ class OnboardingViewModelTest {
         val ZURICH = GeocodingResult(name = "Zurich", latitude = 47.37, longitude = 8.54, country = "Switzerland")
         val ZUG = GeocodingResult(name = "Zug", latitude = 47.17, longitude = 8.52, country = "Switzerland")
 
+        val ZURICH_WITH_ZONE = ZURICH.copy(timezone = "Europe/Zurich")
+        val BERLIN_FIX = DevicePosition(52.52, 13.41)
+        const val BERLIN_NAME = "Berlin, Germany"
+        val PICKED_AT: Instant = Instant.parse("2026-12-06T09:10:00Z")
+
         /** Long enough that the newer query's reply lands well before this one's. */
         const val SLOW_REPLY_MILLIS = 5_000L
     }
 
     private val geocodingApi = mockk<GeocodingApi>()
+    private val userPreferences = mockk<UserPreferences>(relaxed = true)
+    private val permissions = mockk<NotificationPermissions>(relaxed = true) {
+        coEvery { currentState() } returns NotificationPermissionState.GRANTED
+    }
+    private val placeNamer = mockk<PlaceNamer>()
+    private val clock = object : Clock {
+        override fun now(): Instant = PICKED_AT
+    }
     private val testDispatcher = StandardTestDispatcher()
 
     private lateinit var viewModel: OnboardingViewModel
@@ -50,7 +74,7 @@ class OnboardingViewModelTest {
         Dispatchers.setMain(testDispatcher)
         coEvery { geocodingApi.search("Zurich", any(), any(), any()) } returns GeocodingResponse(listOf(ZURICH))
 
-        viewModel = OnboardingViewModel(geocodingApi, mockk<UserPreferences>(relaxed = true), mockk<NotificationPermissions>(), mockk<PlaceNamer>())
+        viewModel = OnboardingViewModel(geocodingApi, userPreferences, permissions, placeNamer, clock)
     }
 
     @After
@@ -96,5 +120,98 @@ class OnboardingViewModelTest {
         coVerify(exactly = 0) { geocodingApi.search(any(), any(), any(), any()) }
         assertEquals(emptyList<GeocodingResult>(), viewModel.uiState.value.searchResults)
         assertFalse(viewModel.uiState.value.isSearching)
+    }
+
+    /** The location the save wrote, for checking field by field. */
+    private fun savedLocation(): LocationData {
+        val saved = slot<LocationData>()
+        coVerify { userPreferences.saveLocation(capture(saved)) }
+        return saved.captured
+    }
+
+    @Test
+    fun `the device's position is saved under the geocoder's name, stamped with now`() = runTest {
+        coEvery { placeNamer.nameOf(BERLIN_FIX) } returns BERLIN_NAME
+
+        viewModel.saveGpsLocation(BERLIN_FIX)
+        advanceUntilIdle()
+
+        assertEquals(
+            LocationData(
+                source = LocationSource.GPS,
+                lat = BERLIN_FIX.latitude,
+                lon = BERLIN_FIX.longitude,
+                name = BERLIN_NAME,
+                timezone = UNKNOWN_TIMEZONE,
+                since = PICKED_AT
+            ),
+            savedLocation()
+        )
+        coVerify { userPreferences.setOnboardingComplete(true) }
+        assertTrue(viewModel.uiState.value.savedSuccessfully)
+    }
+
+    /** Coordinates mean nothing to a user: a plain name stands in until the next move. */
+    @Test
+    fun `a position the geocoder can't name is saved as Current location`() = runTest {
+        coEvery { placeNamer.nameOf(BERLIN_FIX) } returns null
+
+        viewModel.saveGpsLocation(BERLIN_FIX)
+        advanceUntilIdle()
+
+        assertEquals(CURRENT_LOCATION_NAME, savedLocation().name)
+    }
+
+    @Test
+    fun `a failed lookup still saves the position`() = runTest {
+        coEvery { placeNamer.nameOf(BERLIN_FIX) } throws IllegalStateException("geocoder down")
+
+        viewModel.saveGpsLocation(BERLIN_FIX)
+        advanceUntilIdle()
+
+        assertEquals(CURRENT_LOCATION_NAME, savedLocation().name)
+        assertTrue(viewModel.uiState.value.savedSuccessfully)
+    }
+
+    @Test
+    fun `a picked city is saved as chosen, in its own zone`() = runTest {
+        viewModel.selectCity(ZURICH_WITH_ZONE)
+        advanceUntilIdle()
+
+        assertEquals(
+            LocationData(
+                source = LocationSource.MANUAL,
+                lat = ZURICH.latitude,
+                lon = ZURICH.longitude,
+                name = "Zurich, Switzerland",
+                timezone = "Europe/Zurich",
+                since = PICKED_AT
+            ),
+            savedLocation()
+        )
+    }
+
+    /** Alerts default on, and nothing later would ask, so onboarding ends on the question. */
+    @Test
+    fun `finishing asks for notifications while the system still can`() = runTest {
+        coEvery { permissions.currentState() } returns NotificationPermissionState.REQUESTABLE
+
+        viewModel.selectCity(ZURICH_WITH_ZONE)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.requestNotificationPermission)
+        assertFalse(viewModel.uiState.value.savedSuccessfully)
+    }
+
+    @Test
+    fun `a failed save stays on onboarding with the error`() = runTest {
+        coEvery { userPreferences.saveLocation(any()) } throws IllegalStateException("disk full")
+
+        viewModel.selectCity(ZURICH_WITH_ZONE)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.savedSuccessfully)
+        assertFalse(viewModel.uiState.value.isSaving)
+        assertEquals("disk full", viewModel.uiState.value.error)
     }
 }
