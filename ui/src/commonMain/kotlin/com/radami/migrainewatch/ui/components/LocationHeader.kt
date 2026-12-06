@@ -21,7 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,6 +31,7 @@ import com.radami.migrainewatch.coroutines.catchingFailures
 import com.radami.migrainewatch.data.location.LocationTracking
 import com.radami.migrainewatch.data.location.LocationUpkeepTrigger
 import com.radami.migrainewatch.data.preferences.LocationData
+import com.radami.migrainewatch.format.formatLastLocationChange
 import com.radami.migrainewatch.format.formatLocationStatus
 import com.radami.migrainewatch.format.needsAttention
 import com.radami.migrainewatch.logging.Logger
@@ -46,26 +49,52 @@ private const val CONTINUE = "Continue"
 private const val ALLOW = "Allow"
 private const val TURN_ON = "Turn on"
 
+/** Between the place's name and the status line under it, which belongs to the name. */
+private val STATUS_LINE_GAP = 4.dp
+
+/** Drops the line height's extra space above the first line and below the last. */
+private val TRIMMED_LINE = LineHeightStyle(
+    alignment = LineHeightStyle.Alignment.Center,
+    trim = LineHeightStyle.Trim.Both
+)
+
 /** Play wants the disclosure to say where the data goes, not only what it's for. */
 private const val LOCATION_SHARING =
     "Your location is sent to Open-Meteo for the forecast, and to your phone's geocoder to name the place."
 
+/** When [LocationHeader] shows, under the name, how the location keeps up. */
+enum class LocationStatusDisplay {
+
+    /**
+     * Every state, red when there is a problem, and the last location change under it:
+     * Settings, where the user looks for it.
+     */
+    Always,
+
+    /** Only a problem the user can fix, without the time. Otherwise just the place's name. */
+    ProblemsOnly
+}
+
 /**
- * The saved location's name, which opens the place picker, and under it how the location is
- * kept up to date. Shown on every screen that shows a forecast, so the user can always tell
- * which place it is for.
+ * The saved location's name, which opens the place picker, and under it how the location
+ * keeps up, as [status] says. Shown on every screen that shows a forecast, so the user can
+ * always tell which place it is for.
  *
+ * @param status Settings shows every state; Today and Pressure only a problem.
  * @param chipModifier for the name's chip; tests find the header by it.
+ * @param modifier for the whole header, name and status line together.
  */
 @Composable
 fun LocationHeader(
     location: LocationData,
     onChangeLocation: () -> Unit,
-    chipModifier: Modifier = Modifier
+    status: LocationStatusDisplay,
+    chipModifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     if (location.name.isEmpty()) return
 
-    Column {
+    Column(modifier = modifier) {
         AssistChip(
             onClick = onChangeLocation,
             label = { Text(location.name) },
@@ -80,9 +109,24 @@ fun LocationHeader(
                 labelColor = MaterialTheme.colorScheme.primary,
                 leadingIconContentColor = MaterialTheme.colorScheme.primary
             ),
-            modifier = chipModifier.padding(vertical = 4.dp)
+            modifier = chipModifier.layoutAtDrawnHeight()
         )
-        LocationStatusLine(location)
+        LocationStatusLine(location, status)
+    }
+}
+
+/**
+ * Lays the chip out at its drawn height, so the screen's spacing starts at its outline, as it
+ * does at a card's edge. Material grows a chip to a 48 dp touch area; that area still takes
+ * taps, reaching into the space around the chip instead of adding to it.
+ */
+private fun Modifier.layoutAtDrawnHeight(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val drawnHeight = AssistChipDefaults.Height.roundToPx()
+    val overhang = ((placeable.height - drawnHeight) / 2).coerceAtLeast(0)
+
+    layout(placeable.width, placeable.height - 2 * overhang) {
+        placeable.place(0, -overhang)
     }
 }
 
@@ -91,24 +135,39 @@ fun LocationHeader(
  * warning, and tapping it explains and offers the fix.
  */
 @Composable
-fun LocationStatusLine(location: LocationData, modifier: Modifier = Modifier) {
+private fun LocationStatusLine(location: LocationData, status: LocationStatusDisplay) {
+    // Read even while hidden, so a problem shows as soon as the screen comes back.
     val tracking by rememberLiveTracking()
     val startFix = rememberLocationFix(location, tracking)
 
     val needsAttention = tracking.needsAttention(location)
+    if (status == LocationStatusDisplay.ProblemsOnly && !needsAttention) return
+
+    // Trimmed to the letters, so the gap below matches the gap between cards.
+    val style = MaterialTheme.typography.bodySmall.copy(lineHeightStyle = TRIMMED_LINE)
+    val secondary = MaterialTheme.colorScheme.onSurface.copy(alpha = SECONDARY_ALPHA)
+
     Text(
         text = formatLocationStatus(location, tracking),
-        style = MaterialTheme.typography.bodySmall,
-        color = if (needsAttention) {
-            MaterialTheme.colorScheme.error
-        } else {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = SECONDARY_ALPHA)
-        },
+        style = style,
+        color = if (needsAttention) MaterialTheme.colorScheme.error else secondary,
+        // The gap stays outside the tap area: only the words start the fix.
         modifier = if (needsAttention) {
-            modifier.clickable(role = Role.Button) { startFix() }
+            Modifier.padding(top = STATUS_LINE_GAP).clickable(role = Role.Button) { startFix() }
         } else {
-            modifier
+            Modifier.padding(top = STATUS_LINE_GAP)
         }
+    )
+
+    // The time goes on a line of its own, so a narrow screen never breaks it mid-phrase.
+    if (status != LocationStatusDisplay.Always) return
+    val lastChange = formatLastLocationChange(location) ?: return
+
+    Text(
+        text = lastChange,
+        style = style,
+        color = secondary,
+        modifier = Modifier.padding(top = STATUS_LINE_GAP)
     )
 }
 

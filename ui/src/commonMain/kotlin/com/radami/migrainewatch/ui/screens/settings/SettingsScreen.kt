@@ -2,6 +2,7 @@ package com.radami.migrainewatch.ui.screens.settings
 
 import com.radami.migrainewatch.ui.components.LocationHeader
 import com.radami.migrainewatch.ui.components.LocationProblemCard
+import com.radami.migrainewatch.ui.components.LocationStatusDisplay
 import com.radami.migrainewatch.ui.components.ProblemCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +61,9 @@ import com.radami.migrainewatch.ui.theme.FAINT_ALPHA
 import com.radami.migrainewatch.ui.theme.MUTED_ALPHA
 import com.radami.migrainewatch.ui.theme.SECONDARY_ALPHA
 import com.radami.migrainewatch.ui.theme.SUPPORTING_ALPHA
+import com.radami.migrainewatch.ui.theme.FAB_CLEARANCE
+import com.radami.migrainewatch.ui.theme.ITEM_SPACING
+import com.radami.migrainewatch.ui.theme.SCREEN_EDGE_PADDING
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,7 +109,13 @@ private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChang
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(
+            start = SCREEN_EDGE_PADDING,
+            top = SCREEN_EDGE_PADDING,
+            end = SCREEN_EDGE_PADDING,
+            // The last item, the forecast's age or the app's details, stays clear of the FAB.
+            bottom = FAB_CLEARANCE
+        ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
@@ -132,16 +142,6 @@ private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChang
             }
         }
 
-        // Where the warnings are for, and whether that keeps up with the user.
-        item { SettingsSectionHeading("Location") }
-        item {
-            LocationHeader(location = state.location, onChangeLocation = onChangeLocation)
-
-            // Following the user is what they chose; say plainly when the system stops it.
-            LocationProblemCard(state.location)
-        }
-
-        item { HorizontalDivider() }
         item {
             SettingsSectionHeading("Alert sensitivity")
         }
@@ -187,6 +187,25 @@ private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChang
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = MUTED_ALPHA),
                     minLines = 2
                 )
+            }
+        }
+
+        item { HorizontalDivider() }
+        // Where the warnings are for, and whether that keeps up with the user.
+        item { SettingsSectionHeading("Location") }
+        item {
+            // Spaced as on Today and Pressure. With no problem the card draws nothing, and
+            // takes no gap either.
+            Column(verticalArrangement = Arrangement.spacedBy(ITEM_SPACING)) {
+                // Every state here; the other screens show only a problem.
+                LocationHeader(
+                    location = state.location,
+                    onChangeLocation = onChangeLocation,
+                    status = LocationStatusDisplay.Always
+                )
+
+                // Following the user is what they chose; say plainly when the system stops it.
+                LocationProblemCard(state.location)
             }
         }
 

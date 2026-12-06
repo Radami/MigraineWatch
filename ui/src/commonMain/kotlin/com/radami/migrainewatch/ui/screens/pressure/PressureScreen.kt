@@ -1,6 +1,8 @@
 package com.radami.migrainewatch.ui.screens.pressure
 
+import com.radami.migrainewatch.ui.components.ForecastUpdatedLine
 import com.radami.migrainewatch.ui.components.LocationHeader
+import com.radami.migrainewatch.ui.components.LocationStatusDisplay
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -68,6 +70,9 @@ import com.radami.migrainewatch.ui.components.PressureChart
 import com.radami.migrainewatch.ui.theme.alertColorPalette
 import com.radami.migrainewatch.ui.theme.MUTED_ALPHA
 import com.radami.migrainewatch.ui.theme.SECONDARY_ALPHA
+import com.radami.migrainewatch.ui.theme.FAB_CLEARANCE
+import com.radami.migrainewatch.ui.theme.ITEM_SPACING
+import com.radami.migrainewatch.ui.theme.SCREEN_EDGE_PADDING
 import kotlinx.datetime.TimeZone
 import kotlin.math.roundToInt
 import kotlin.time.Clock
@@ -97,20 +102,23 @@ fun PressureScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(
+            start = SCREEN_EDGE_PADDING,
+            top = SCREEN_EDGE_PADDING,
+            end = SCREEN_EDGE_PADDING,
+            // The last item, the forecast's age or the app's details, stays clear of the FAB.
+            bottom = FAB_CLEARANCE
+        ),
+        verticalArrangement = Arrangement.spacedBy(ITEM_SPACING),
         // Disable dragging/overscroll when content fits, so it feels as static as the Today screen.
         userScrollEnabled = listState.canScrollForward || listState.canScrollBackward
     ) {
         item {
-            Column {
-                LocationHeader(location = state.location, onChangeLocation = onChangeLocation)
-                Text(
-                    "Updated ${state.lastUpdated?.let { AppDateFormats.FULL_DATE_TIME.format(it, state.zone) } ?: "—"}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = SECONDARY_ALPHA)
-                )
-            }
+            LocationHeader(
+                location = state.location,
+                onChangeLocation = onChangeLocation,
+                status = LocationStatusDisplay.ProblemsOnly
+            )
         }
 
         item {
@@ -123,6 +131,11 @@ fun PressureScreen(
 
         item {
             AlertsCard(state = state, window = chartWindow)
+        }
+
+        // Last: how fresh the forecast is matters less than what it says.
+        item {
+            ForecastUpdatedLine(lastUpdated = state.lastUpdated, zone = state.zone)
         }
     }
 }

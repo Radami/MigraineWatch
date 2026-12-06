@@ -1,8 +1,9 @@
 package com.radami.migrainewatch.ui.screens.today
 
+import com.radami.migrainewatch.ui.components.ForecastUpdatedLine
 import com.radami.migrainewatch.ui.components.LocationHeader
+import com.radami.migrainewatch.ui.components.LocationStatusDisplay
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -93,6 +94,9 @@ import com.radami.migrainewatch.ui.theme.MUTED_ALPHA
 import com.radami.migrainewatch.ui.theme.SECONDARY_ALPHA
 import com.radami.migrainewatch.ui.theme.SUBDUED_ALPHA
 import com.radami.migrainewatch.ui.theme.SUPPORTING_ALPHA
+import com.radami.migrainewatch.ui.theme.FAB_CLEARANCE
+import com.radami.migrainewatch.ui.theme.ITEM_SPACING
+import com.radami.migrainewatch.ui.theme.SCREEN_EDGE_PADDING
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.format.DateTimeFormat
@@ -111,45 +115,53 @@ fun TodayScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(
+            start = SCREEN_EDGE_PADDING,
+            top = SCREEN_EDGE_PADDING,
+            end = SCREEN_EDGE_PADDING,
+            // The last item, the forecast's age or the app's details, stays clear of the FAB.
+            bottom = FAB_CLEARANCE
+        ),
+        verticalArrangement = Arrangement.spacedBy(ITEM_SPACING)
     ) {
-        item {
-            Column {
-                LocationHeader(
-                    location = state.location,
-                    onChangeLocation = onChangeLocation,
-                    chipModifier = Modifier.semantics { contentDescription = "Location" }
-                )
-                SettlingText(
-                    text = "Updated ${state.lastUpdated?.let { AppDateFormats.FULL_DATE_TIME.format(it, state.zone) } ?: "—"}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = SECONDARY_ALPHA),
-                    label = "updatedAt"
+        // Keyed and animated, so the cards slide rather than jump when the banner comes or goes.
+        item(key = TodayItem.Header.name) {
+            LocationHeader(
+                location = state.location,
+                onChangeLocation = onChangeLocation,
+                status = LocationStatusDisplay.ProblemsOnly,
+                chipModifier = Modifier.semantics { contentDescription = "Location" },
+                modifier = Modifier.animateItem()
+            )
+        }
+
+        // Only while there is something to warn about: an empty slot would still get the
+        // list's gap, doubling the space above the outlook. The list fades it in and out.
+        val alerts = state.pendingAlerts
+        val phase = state.leadAlertPhase
+        if (alerts.isNotEmpty() && phase != null) {
+            item(key = TodayItem.AlertBanner.name) {
+                AlertBanner(
+                    alerts = alerts,
+                    phase = phase,
+                    zone = state.zone,
+                    onClick = onViewPressure,
+                    modifier = Modifier.animateItem()
                 )
             }
         }
 
-        item {
-            AnimatedVisibility(
-                visible = state.pendingAlerts.isNotEmpty(),
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
-                val alerts = state.pendingAlerts
-                val phase = state.leadAlertPhase
-                if (alerts.isNotEmpty() && phase != null) {
-                    AlertBanner(alerts = alerts, phase = phase, zone = state.zone, onClick = onViewPressure)
-                }
-            }
+        item(key = TodayItem.Outlook.name) {
+            OutlookCard(state = state, onDayClick = onViewPressure, modifier = Modifier.animateItem())
         }
 
-        item {
-            OutlookCard(state = state, onDayClick = onViewPressure)
+        item(key = TodayItem.SymptomFree.name) {
+            SymptomFreeCard(streak = state.symptomFreeStreak, zone = state.zone, modifier = Modifier.animateItem())
         }
 
-        item {
-            SymptomFreeCard(streak = state.symptomFreeStreak, zone = state.zone)
+        // Last: how fresh the forecast is matters less than what it says.
+        item(key = TodayItem.ForecastUpdated.name) {
+            ForecastUpdatedLine(lastUpdated = state.lastUpdated, zone = state.zone, modifier = Modifier.animateItem())
         }
     }
 }
@@ -164,7 +176,8 @@ private fun AlertBanner(
     alerts: List<AlertWindow>,
     phase: AlertPhase,
     zone: TimeZone,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val first = alerts.first()
 
@@ -181,7 +194,7 @@ private fun AlertBanner(
         color = MaterialTheme.colorScheme.errorContainer,
         // Clip before clickable: Surface clips its own content, not modifiers applied to it,
         // so an unclipped ripple would flash square corners over the rounded shape.
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(ALERT_BANNER_SHAPE)
             .clickable(onClickLabel = "View pressure detail", onClick = onClick)
@@ -215,6 +228,9 @@ private fun AlertBanner(
     }
 }
 
+/** Today's list items, as keys: stable keys let the list animate items in, out and along. */
+private enum class TodayItem { Header, AlertBanner, Outlook, SymptomFree, ForecastUpdated }
+
 /** Shared by the banner's fill and the clip its ripple has to stay inside. */
 private val ALERT_BANNER_SHAPE = RoundedCornerShape(12.dp)
 
@@ -232,9 +248,9 @@ private const val WEEKDAY_ALPHA = 0.45f
 
 /** The week ahead: today, then which upcoming days carry a pressure event, using the calendar's own [DayMarker]. */
 @Composable
-private fun OutlookCard(state: TodayUiState, onDayClick: () -> Unit) {
+private fun OutlookCard(state: TodayUiState, onDayClick: () -> Unit, modifier: Modifier = Modifier) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -440,9 +456,9 @@ private const val NO_FORECAST_FOR_LOCATION = "No forecast available for this loc
 private val STREAK_SEVERITY_DOT_SIZE = 10.dp
 
 @Composable
-private fun SymptomFreeCard(streak: SymptomFreeStreak?, zone: TimeZone) {
+private fun SymptomFreeCard(streak: SymptomFreeStreak?, zone: TimeZone, modifier: Modifier = Modifier) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
