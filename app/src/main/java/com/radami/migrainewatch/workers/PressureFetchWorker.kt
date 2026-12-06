@@ -9,9 +9,11 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.radami.migrainewatch.coroutines.catchingFailures
 import com.radami.migrainewatch.data.repository.PressureRepository
 import com.radami.migrainewatch.data.repository.RefreshState
 import com.radami.migrainewatch.domain.AlertReconciler
+import com.radami.migrainewatch.logging.Logger
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.util.concurrent.TimeUnit
@@ -28,28 +30,32 @@ class PressureFetchWorker @AssistedInject constructor(
      * The repository reports failure as a value rather than a thrown exception, so it must be
      * read explicitly or a failed run looks like a success.
      */
-    override suspend fun doWork(): Result {
-        return try {
-            val outcome = pressureRepository.refresh()
+    override suspend fun doWork(): Result =
+        // Neither call is meant to throw; one that does is a bug, so it is logged and retried
+        // rather than lost. Cancellation passes through: WorkManager stopped this run on purpose.
+        catchingFailures { refreshAndReconcile() }
+            .onFailure { Logger.e(TAG, "Background refresh failed", it) }
+            .getOrElse { Result.retry() }
 
-            // Reconcile always runs, even on a failed fetch: the clock has moved regardless,
-            // and skipping it would leave warnings for events that already finished.
-            alertReconciler.reconcile()
+    private suspend fun refreshAndReconcile(): Result {
+        val outcome = pressureRepository.refresh()
 
-            when (outcome) {
-                // This run did not bring the app up to date, so retry on WorkManager's backoff
-                // instead of waiting a full interval.
-                RefreshState.Failed, RefreshState.InFlight -> Result.retry()
+        // Reconcile always runs, even on a failed fetch: the clock has moved regardless,
+        // and skipping it would leave warnings for events that already finished.
+        alertReconciler.reconcile()
 
-                RefreshState.Updated, RefreshState.NoReadings, RefreshState.NoLocation ->
-                    Result.success()
-            }
-        } catch (e: Exception) {
-            Result.retry()
+        return when (outcome) {
+            // This run did not bring the app up to date, so retry on WorkManager's backoff
+            // instead of waiting a full interval.
+            RefreshState.Failed, RefreshState.InFlight -> Result.retry()
+
+            RefreshState.Updated, RefreshState.NoReadings, RefreshState.NoLocation ->
+                Result.success()
         }
     }
 
     companion object {
+        private const val TAG = "PressureFetchWorker"
         private const val WORK_NAME = "pressure_fetch"
         private const val RUN_NOW_WORK_NAME = "pressure_fetch_now"
 

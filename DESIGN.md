@@ -1431,8 +1431,6 @@ iOS development always uses the live API.
 
 ### Bugs to fix
 
-- **`PressureFetchWorker` swallows cancellation.** Its `catch (e: Exception)` also catches
-  `CancellationException`, and returns `retry()` without logging.
 - **`Severity` is stored by enum name**, and an unknown value throws on read. Safe only while no
   constant is renamed or removed.
 - **Not all logging goes through `Logger`.** `AlertNotifier` and `WorkManagerAlertQueue` use
