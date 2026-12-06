@@ -6,7 +6,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.TaskStackBuilder
@@ -18,6 +17,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.radami.migrainewatch.format.formatAlertHeadline
 import com.radami.migrainewatch.format.AlertTimingDetail
 import com.radami.migrainewatch.format.formatAlertTiming
+import com.radami.migrainewatch.logging.Logger
 import com.radami.migrainewatch.ui.theme.BrandTerracottaLight
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.ZoneId
@@ -57,7 +57,7 @@ class AlertNotifier @Inject constructor(
      */
     fun notify(alert: AlertWindow, phase: AlertPhase, zone: ZoneId): Boolean {
         if (!permissions.canPost()) {
-            Log.w(TAG, "Notifications not permitted; skipping alert at ${alert.start}")
+            Logger.w(TAG, "Notifications not permitted; skipping alert at ${alert.start}")
             return false
         }
 
@@ -83,7 +83,7 @@ class AlertNotifier @Inject constructor(
             true
         }.getOrElse { error ->
             // Permission can be revoked between the check above and posting.
-            Log.e(TAG, "Failed to post alert notification", error)
+            Logger.e(TAG, "Failed to post alert notification", error)
             false
         }
     }
