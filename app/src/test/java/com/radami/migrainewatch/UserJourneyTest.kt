@@ -127,6 +127,18 @@ class UserJourneyTest {
             .performScrollToNode(matcher)
     }
 
+    /**
+     * Scrolls to [matcher] once it exists. A screen can show before its data lands, and
+     * the data can then push a card off screen; a lazy list doesn't compose that card. So
+     * this scrolls to the content itself, retrying until it's there, not to a header that
+     * may have moved since.
+     */
+    private fun awaitScrollableTo(matcher: SemanticsMatcher) {
+        composeTestRule.waitUntil(UI_TIMEOUT_MILLIS) {
+            runCatching { scrollToInList(matcher) }.isSuccess
+        }
+    }
+
     /** How many nodes on screen match, without asserting that any do. */
     private fun countOf(matcher: SemanticsMatcher): Int =
         composeTestRule.onAllNodes(matcher).fetchSemanticsNodes().size
@@ -182,7 +194,7 @@ class UserJourneyTest {
 
         // 4. Verify the chart and the event that raised the banner
         awaitDisplayed(hasContentDescription("Time range 7 days"))
-        scrollToInList(hasText("Pressure drop (", substring = true))
+        awaitScrollableTo(hasText("Pressure drop (", substring = true))
         composeTestRule.onNodeWithText("Pressure drop (", substring = true).assertIsDisplayed()
     }
 
@@ -194,7 +206,7 @@ class UserJourneyTest {
         // 2. The Pressure tab is where every current event is listed
         clickBottomNav("Pressure screen")
         awaitDisplayed(hasContentDescription("Time range 7 days"))
-        scrollToInList(hasText("Alerts"))
+        awaitScrollableTo(hasText("hPa in 24h", substring = true))
 
         // 3. Only as many rows as there are palette colours.
         assertEquals(
