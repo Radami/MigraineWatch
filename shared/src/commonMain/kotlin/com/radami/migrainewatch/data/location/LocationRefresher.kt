@@ -8,6 +8,8 @@ import com.radami.migrainewatch.data.preferences.UNKNOWN_TIMEZONE
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.logging.Logger
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.time.Clock
 
 /**
@@ -23,7 +25,15 @@ class LocationRefresher(
         const val TAG = "LocationRefresher"
     }
 
-    suspend fun onFix(position: DevicePosition): LocationCheck {
+    /**
+     * One fix at a time. A background wake and an app open can bring the same move together;
+     * the second must see it already saved, or both would save it and fetch twice.
+     */
+    private val oneAtATime = Mutex()
+
+    suspend fun onFix(position: DevicePosition): LocationCheck = oneAtATime.withLock { check(position) }
+
+    private suspend fun check(position: DevicePosition): LocationCheck {
         val saved = preferences.settings.first().location
 
         // A city the user chose stays put. Unreadable settings come back with no source, so
