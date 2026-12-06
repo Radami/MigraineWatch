@@ -35,12 +35,14 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
 import java.time.Instant
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.days
 import kotlin.time.toKotlinInstant
 import kotlin.time.Instant as KotlinInstant
 
@@ -383,10 +385,13 @@ class PressureRepositoryTest {
         val cutoff = slot<KotlinInstant>()
         coEvery { dao.deletePlacesLeftBefore(BERLIN_LAT, BERLIN_LON, capture(cutoff)) } just Runs
 
+        // The repository reads the clock itself, so the cutoff falls between these two readings.
         val before = Instant.now().toKotlinInstant()
         repository.refresh()
+        val after = Instant.now().toKotlinInstant()
 
-        assertEquals(PLACE_RETENTION_DAYS, (before - cutoff.captured).inWholeDays)
+        val retention = PLACE_RETENTION_DAYS.days
+        assertTrue(cutoff.captured in (before - retention)..(after - retention))
     }
 
     /** Offline, nothing is pruned: a failed fetch says nothing about which places are left. */
