@@ -856,11 +856,18 @@ settings. On first start the repository hands them to the saved location. That's
 location change used to delete every row: they all belong to it. Reads and fetches wait for the
 claim.
 
+A claim can be skipped, when settings can't be read at start. The saved place may then get its
+own rows for the same hours before the next start. For those hours the place keeps its own,
+newer row (`UPDATE OR IGNORE`). The old row stays at (0, 0), a place the user has "left", so the
+90-day pruning removes it.
+
 #### What one fetch does
 
 ```mermaid
 flowchart TD
-    start["refresh()"] --> loc{"Location set?"}
+    start["refresh()"] --> read{"Settings readable?"}
+    read -- "no" --> unread["Failed<br/>(a fetch already running is joined)"]
+    read -- "yes" --> loc{"Location set?"}
     loc -- "no" --> noLoc["NoLocation"]
     loc -- "yes" --> gap{"Zone known?<br/>(KeepHistory)"}
     gap -- "yes" --> fill["Fill any gap from the archive<br/>(a failure is only logged)"]
@@ -884,6 +891,10 @@ The result is published on `refreshState`, which lets a screen with an empty tab
 | `NoReadings` | The call worked but carried no readings. Nothing was written. |
 | `NoLocation` | No location is set. |
 | `Failed` | The call failed. Stored data is untouched. |
+
+**Unreadable settings are a failure, not a move.** When the store can't be read, the
+repository gets defaults that stand in for it, with no location. `refresh()` reports `Failed`
+for them, not `NoLocation`, and joins a fetch already running instead of cancelling it.
 
 An empty table right after `Updated` usually means the rows haven't reached the screen yet:
 Room delivers a write to observers a moment later.
@@ -1327,6 +1338,10 @@ root shows the question when a GPS location is saved, tracking isn't `Following`
 existing GPS user on their next open. Either answer sets the flag; later problems show in
 the red status line and in Settings instead (above).
 
+The question closes as soon as it's answered, but the system's request is still open. So the
+request is held by the app root, which stays on screen, not by the question. On Android the
+answer only arrives while the request is held; on iOS the prompt needs its `CLLocationManager`.
+
 On Android 11 and later, Google Play requires this explanation before the request. Both
 versions of it, "Location is off" too, say the location is checked in the background, even when
 the app is closed, and where it is sent: Open-Meteo for the forecast, the phone's geocoder for
@@ -1427,7 +1442,7 @@ Android repeats the refresh on its own, so the app books it once.
 |---|---|---|
 | `PressureFetchWorker`, periodic | About every hour; WorkManager may run it later | Always |
 | `PressureFetchWorker.runNow()`, one-off | When `MainActivity` is created | Always |
-| `LocationUpdateWorker`, one-off | When the device moves 10 km ([§5.5](#55-following-the-device)) | Only after a saved move |
+| `LocationUpdateWorker`, one-off | When the device moves 10 km ([§5.5](#55-following-the-device)) | After a saved move, and on each retry |
 
 The one-off run is needed because periodic work only starts a full hour after being booked.
 Without it, a freshly opened app would wait an hour for its first refresh.
@@ -1438,6 +1453,9 @@ a location problem never costs the fetch. Then it fetches, reconciles, and repor
 - **`Updated`, `NoReadings`, `NoLocation`**: success. The next run is in an hour.
 - **`Failed`, `InFlight`**: `retry`. WorkManager tries again sooner, on its backoff, since the
   app isn't up to date.
+
+`LocationUpdateWorker` retries only on `Failed`. The move is already saved by then, so on a retry
+the same fix reads as `Unchanged`. A retry therefore skips `onFix` and goes straight to the fetch.
 
 ### 7.2 iOS
 

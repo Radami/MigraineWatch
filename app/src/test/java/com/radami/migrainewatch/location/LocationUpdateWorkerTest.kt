@@ -36,6 +36,10 @@ class LocationUpdateWorkerTest {
 
     private companion object {
         val ZURICH = DevicePosition(47.37, 8.54)
+
+        /** WorkManager counts a work's runs from 0; a retry is any run after the first. */
+        const val FIRST_ATTEMPT = 0
+        const val FIRST_RETRY = 1
     }
 
     private val refresher = mockk<LocationRefresher>()
@@ -50,9 +54,13 @@ class LocationUpdateWorkerTest {
         coEvery { reconciler.reconcile(any()) } returns ReconcileResult.Success(pending = 0, cancelled = 0)
     }
 
-    private fun runWorker(input: Data = LocationUpdateWorker.inputOf(ZURICH)): ListenableWorker.Result {
+    private fun runWorker(
+        input: Data = LocationUpdateWorker.inputOf(ZURICH),
+        attempt: Int = FIRST_ATTEMPT
+    ): ListenableWorker.Result {
         val worker = TestListenableWorkerBuilder<LocationUpdateWorker>(context)
             .setInputData(input)
+            .setRunAttemptCount(attempt)
             .setWorkerFactory(object : WorkerFactory() {
                 override fun createWorker(
                     appContext: Context,
@@ -76,6 +84,29 @@ class LocationUpdateWorkerTest {
             repository.refresh()
             reconciler.reconcile(any())
         }
+    }
+
+    /** The move is saved either way; only its forecast is missing, so it's fetched again. */
+    @Test
+    fun `a move whose fetch fails is retried`() {
+        coEvery { refresher.onFix(ZURICH) } returns LocationCheck.Moved
+        coEvery { repository.refresh() } returns RefreshState.Failed
+
+        assertEquals(ListenableWorker.Result.retry(), runWorker())
+
+        // Warnings are rebuilt anyway, as the hourly fetch does: the clock has moved regardless.
+        coVerify(exactly = 1) { reconciler.reconcile(any()) }
+    }
+
+    /** By the retry the move is saved, so the same fix reads as no move; it's fetched all the same. */
+    @Test
+    fun `a retry fetches although the fix no longer reads as a move`() {
+        coEvery { refresher.onFix(ZURICH) } returns LocationCheck.Unchanged
+
+        assertEquals(ListenableWorker.Result.success(), runWorker(attempt = FIRST_RETRY))
+
+        coVerify(exactly = 1) { repository.refresh() }
+        coVerify(exactly = 1) { reconciler.reconcile(any()) }
     }
 
     @Test
