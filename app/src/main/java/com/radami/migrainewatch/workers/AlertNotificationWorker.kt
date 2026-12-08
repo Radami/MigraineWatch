@@ -7,12 +7,14 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
 import com.radami.migrainewatch.data.model.NotifiedAlert
+import com.radami.migrainewatch.data.model.ReadingPlace
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.domain.AlertNotificationDecider
 import com.radami.migrainewatch.domain.AlertPhase
 import com.radami.migrainewatch.domain.AlertWindow
 import com.radami.migrainewatch.domain.PressureAlertUseCase
 import com.radami.migrainewatch.domain.PressureDirection
+import com.radami.migrainewatch.domain.covers
 import com.radami.migrainewatch.domain.isSameEventAs
 import com.radami.migrainewatch.notifications.AlertNotifier
 import dagger.assisted.Assisted
@@ -52,11 +54,13 @@ class AlertNotificationWorker @AssistedInject constructor(
         if (!stillForecast) return Result.success()
 
         // Matched on the event, not merely on direction: an unrelated drop announced this
-        // morning must not silence a genuinely new one this evening.
+        // morning must not silence a genuinely new one this evening. And on where the user was
+        // told: the same drop announced at home covers the office, but not another country.
+        val place = settings.knownPlace
         val alreadySent = notifiedAlertDao
             .getNotifiedSince(now - AlertNotificationDecider.NOTIFICATION_LOOKBACK)
             .mapNotNull { it.toDeliveredWarning() }
-            .any { it.isSameEventAs(alert) }
+            .any { it.covers(alert, place) }
         if (alreadySent) return Result.success()
 
         // Read now rather than carried from the scheduler: work can run hours after its delay
@@ -64,8 +68,12 @@ class AlertNotificationWorker @AssistedInject constructor(
         val phase = AlertPhase.of(alert, now)
         if (!notifier.notify(alert, phase, settings.location.zone.toJavaZoneId(), settings.location.name)) return Result.retry()
 
+        // Unassigned when the settings can't say where: such a warning counts anywhere.
+        val toldAt = place ?: ReadingPlace.Unassigned
         notifiedAlertDao.insert(
             NotifiedAlert(
+                latitude = toldAt.latitude,
+                longitude = toldAt.longitude,
                 startDateTime = alert.start,
                 endDateTime = alert.end,
                 direction = alert.direction.wireName,

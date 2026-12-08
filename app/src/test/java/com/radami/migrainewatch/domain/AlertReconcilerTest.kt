@@ -1,18 +1,20 @@
 package com.radami.migrainewatch.domain
 
 import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
+import com.radami.migrainewatch.data.location.DevicePosition
+import com.radami.migrainewatch.data.location.MIN_MOVE_METERS
+import com.radami.migrainewatch.data.location.distanceMeters
 import com.radami.migrainewatch.data.model.NotifiedAlert
 import com.radami.migrainewatch.data.model.ReadingPlace
 import com.radami.migrainewatch.data.preferences.AppSettings
 import com.radami.migrainewatch.data.preferences.LocationData
+import com.radami.migrainewatch.data.preferences.LocationSource
 import com.radami.migrainewatch.data.preferences.SettingsOrigin
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
-import io.mockk.just
 import io.mockk.mockk
-import io.mockk.runs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -49,10 +51,13 @@ class AlertReconcilerTest {
         val BERLIN = ReadingPlace(latitude = 52.52, longitude = 13.41)
         val ZURICH = ReadingPlace(latitude = 47.37, longitude = 8.54)
 
-        /** Settings saved at [location], with the warnings last worked out for [warningsPlace]. */
-        fun settingsAt(location: ReadingPlace, warningsPlace: ReadingPlace?) = AppSettings(
-            location = LocationData(source = "manual", lat = location.latitude, lon = location.longitude),
-            warningsPlace = warningsPlace
+        /** A commute: home in central Berlin, the office about 15 km east of it. */
+        val HOME = BERLIN
+        val OFFICE = ReadingPlace(latitude = 52.52, longitude = 13.63)
+
+        /** Settings saved at [location], picked as [source] says. */
+        fun settingsAt(location: ReadingPlace, source: String = LocationSource.MANUAL) = AppSettings(
+            location = LocationData(source = source, lat = location.latitude, lon = location.longitude)
         )
     }
 
@@ -95,7 +100,6 @@ class AlertReconcilerTest {
         every { userPreferences.settings } returns flowOf(AppSettings())
         coEvery { alertUseCase.currentAlerts(any()) } returns listOf(alert)
         coEvery { notifiedAlertDao.getNotifiedSince(any()) } returns emptyList()
-        coEvery { userPreferences.setWarningsPlace(any()) } just runs
 
         reconciler = AlertReconciler(queue, alertUseCase, notifiedAlertDao, userPreferences)
     }
@@ -229,85 +233,52 @@ class AlertReconcilerTest {
         coVerify(exactly = 1) { notifiedAlertDao.deleteOlderThan(Instant.parse("2026-07-24T12:00:00Z")) }
     }
 
+    /**
+     * A 15 km commute counts as a move, yet home and office share the same weather. The drop
+     * announced at home is the same drop at the office, so it must not be announced again.
+     */
     @Test
-    fun `a move cancels the old place's warnings and forgets its history`() {
-        queue.pending["alert_notification_rise_496500"] = queue.pendingFor(alert)
-        every { userPreferences.settings } returns flowOf(settingsAt(ZURICH, warningsPlace = BERLIN))
+    fun `a commute does not announce again an event already announced at home`() {
+        // The premise: by the app's own rule, the commute is a move.
+        val commute = distanceMeters(HOME.toPosition(), OFFICE.toPosition())
+        assertTrue("commute is $commute m", commute >= MIN_MOVE_METERS)
 
-        assertEquals(ReconcileResult.Success(pending = 1, cancelled = 1), reconcile())
+        // Announced at home on Sunday 11:00; the GPS location has since followed the user to work.
+        coEvery { notifiedAlertDao.getNotifiedSince(any()) } returns
+            listOf(notifiedAt(Instant.parse("2026-08-23T11:00:00Z"), toldAt = HOME))
+        every { userPreferences.settings } returns flowOf(settingsAt(OFFICE, LocationSource.GPS))
 
-        assertEquals(listOf("alert_notification_rise_496500"), queue.cancelled)
-        coVerify(exactly = 1) { notifiedAlertDao.deleteAll() }
-        coVerify(exactly = 1) { userPreferences.setWarningsPlace(ZURICH) }
+        assertEquals(ReconcileResult.Success(pending = 0, cancelled = 0), reconcile())
+
+        assertTrue(queue.pending.isEmpty())
     }
 
+    /**
+     * Same direction, overlapping times, but other weather: a Berlin warning says nothing about
+     * Zurich's drop. Nothing is cleared to get there; Berlin's record simply doesn't count here.
+     */
     @Test
-    fun `history is forgotten before it is read, so a Berlin warning can't suppress Zurich's`() {
+    fun `an event announced in Berlin is announced again in Zurich without clearing anything`() {
         coEvery { notifiedAlertDao.getNotifiedSince(any()) } returns
-            listOf(notifiedAt(Instant.parse("2026-08-23T11:00:00Z")))
-        coEvery { notifiedAlertDao.deleteAll() } answers {
-            coEvery { notifiedAlertDao.getNotifiedSince(any()) } returns emptyList()
-        }
-        every { userPreferences.settings } returns flowOf(settingsAt(ZURICH, warningsPlace = BERLIN))
+            listOf(notifiedAt(Instant.parse("2026-08-23T11:00:00Z"), toldAt = BERLIN))
+        every { userPreferences.settings } returns flowOf(settingsAt(ZURICH))
 
         assertEquals(ReconcileResult.Success(pending = 1, cancelled = 0), reconcile())
 
         assertEquals(listOf(EVENT_NAME), queue.pending.keys.toList())
-    }
-
-    @Test
-    fun `staying in the same place clears nothing`() {
-        every { userPreferences.settings } returns flowOf(settingsAt(ZURICH, warningsPlace = ZURICH))
-        reconcile()
-
-        reconcile()
-
-        assertTrue(queue.cancelled.isEmpty())
         coVerify(exactly = 0) { notifiedAlertDao.deleteAll() }
-        coVerify(exactly = 0) { userPreferences.setWarningsPlace(any()) }
     }
 
+    /** They say nothing about where the user is, and repeating a warning is what a user notices. */
     @Test
-    fun `the first run after an upgrade adopts the saved place without clearing`() {
-        queue.pending[EVENT_NAME] = queue.pendingFor(alert)
-        every { userPreferences.settings } returns flowOf(settingsAt(ZURICH, warningsPlace = null))
-
-        assertEquals(ReconcileResult.Success(pending = 1, cancelled = 0), reconcile())
-
-        coVerify(exactly = 0) { notifiedAlertDao.deleteAll() }
-        coVerify(exactly = 1) { userPreferences.setWarningsPlace(ZURICH) }
-    }
-
-    @Test
-    fun `fallback settings never clear, since they say nothing about where the user is`() {
+    fun `unreadable settings never announce an event twice`() {
+        coEvery { notifiedAlertDao.getNotifiedSince(any()) } returns
+            listOf(notifiedAt(Instant.parse("2026-08-23T11:00:00Z"), toldAt = ZURICH))
         every { userPreferences.settings } returns flowOf(
-            settingsAt(ReadingPlace.Unassigned, warningsPlace = BERLIN).copy(origin = SettingsOrigin.FALLBACK)
+            settingsAt(BERLIN).copy(origin = SettingsOrigin.FALLBACK)
         )
 
-        reconcile()
-
-        coVerify(exactly = 0) { notifiedAlertDao.deleteAll() }
-        coVerify(exactly = 0) { userPreferences.setWarningsPlace(any()) }
-    }
-
-    @Test
-    fun `no location set clears nothing and records nothing`() {
-        every { userPreferences.settings } returns flowOf(settingsAt(ReadingPlace.Unassigned, warningsPlace = BERLIN))
-
-        reconcile()
-
-        coVerify(exactly = 0) { notifiedAlertDao.deleteAll() }
-        coVerify(exactly = 0) { userPreferences.setWarningsPlace(any()) }
-    }
-
-    @Test
-    fun `a failed clear leaves the old place recorded, so the next run clears again`() {
-        coEvery { notifiedAlertDao.deleteAll() } throws IllegalStateException("db unavailable")
-        every { userPreferences.settings } returns flowOf(settingsAt(ZURICH, warningsPlace = BERLIN))
-
-        assertTrue(reconcile() is ReconcileResult.Failed)
-
-        coVerify(exactly = 0) { userPreferences.setWarningsPlace(any()) }
+        assertEquals(ReconcileResult.Success(pending = 0, cancelled = 0), reconcile())
     }
 
     /**
@@ -363,8 +334,12 @@ class AlertReconcilerTest {
         assertEquals(emptyList<ReconcileResult>(), reported)
     }
 
-    /** A history row for the test's event, recorded at [time]. */
-    private fun notifiedAt(time: Instant) = NotifiedAlert(
+    private fun ReadingPlace.toPosition() = DevicePosition(latitude, longitude)
+
+    /** A history row for the test's event, recorded at [time], told at [toldAt]. */
+    private fun notifiedAt(time: Instant, toldAt: ReadingPlace = HOME) = NotifiedAlert(
+        latitude = toldAt.latitude,
+        longitude = toldAt.longitude,
         startDateTime = EVENT_START,
         endDateTime = EVENT_END,
         direction = PressureDirection.DROP.wireName,

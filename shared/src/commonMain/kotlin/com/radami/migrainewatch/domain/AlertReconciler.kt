@@ -2,10 +2,7 @@ package com.radami.migrainewatch.domain
 
 import com.radami.migrainewatch.coroutines.catchingFailures
 import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
-import com.radami.migrainewatch.data.model.ReadingPlace
 import com.radami.migrainewatch.data.model.toDeliveredWarning
-import com.radami.migrainewatch.data.preferences.AppSettings
-import com.radami.migrainewatch.data.preferences.SettingsOrigin
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.logging.Logger
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -85,9 +82,9 @@ object AlertWarningName {
  * be pending and makes the queue match it, so one method serves all callers correctly. Runs one
  * at a time, since callers overlap (a fetch landing, a settings change, a background refresh).
  *
- * Warnings belong to one place. When the saved location moves, every queued warning is cancelled
- * and the delivered history is forgotten: an event is matched by direction and time alone, so a
- * Berlin warning would otherwise stand in for an overlapping Zurich one and suppress it.
+ * A move needs nothing of its own. Each sent warning records where the user was told, and it
+ * only covers the same event within [SAME_WEATHER_METERS] of where they are now: a commute keeps
+ * its warnings, while a Berlin warning can't suppress an overlapping Zurich drop.
  */
 class AlertReconciler(
     private val queue: AlertWarningQueue,
@@ -129,10 +126,6 @@ class AlertReconciler(
     private suspend fun reconcileNow(now: Instant): ReconcileResult =
         catchingFailures {
             val settings = userPreferences.settings.first()
-
-            // Before anything reads the history, so a move never leaves the old place's in play.
-            val forgotten = forgetWarningsIfMoved(settings)
-
             val alerts = alertUseCase.currentAlerts(now)
             // A row dated later than now is a warning queued ahead, as iOS records them, not
             // one delivered: counting it would cancel the very warning it stands for.
@@ -144,6 +137,7 @@ class AlertReconciler(
             val pending = AlertNotificationDecider.decide(
                 alerts = alerts,
                 alreadyNotified = alreadyNotified,
+                place = settings.knownPlace,
                 notificationsEnabled = settings.notificationsEnabled,
                 now = now
             )
@@ -153,43 +147,12 @@ class AlertReconciler(
             wanted.forEach { (name, notification) -> queue.schedule(name, notification, now) }
 
             notifiedAlertDao.deleteOlderThan(now - HISTORY_RETENTION)
-            ReconcileResult.Success(pending = wanted.size, cancelled = forgotten + cancelled)
+            ReconcileResult.Success(pending = wanted.size, cancelled = cancelled)
         }.getOrElse { error ->
             // Never let scheduling take down the caller; the next fetch retries.
             Logger.e(TAG, "Failed to reconcile alert notifications", error)
             ReconcileResult.Failed(error)
         }
-
-    /**
-     * Clears the warnings left from another place, then records the saved one as theirs. Clears
-     * first, so a failure part way leaves the old place recorded and the next run tries again.
-     *
-     * Never on fallback settings or with no location set: neither says where the user is. The
-     * first run with nothing recorded (an upgrade) adopts the saved place without clearing.
-     *
-     * @return how many queued warnings were cancelled.
-     */
-    private suspend fun forgetWarningsIfMoved(settings: AppSettings): Int {
-        if (settings.origin == SettingsOrigin.FALLBACK) return 0
-
-        val place = ReadingPlace(latitude = settings.location.lat, longitude = settings.location.lon)
-        if (place == ReadingPlace.Unassigned) return 0
-        if (place == settings.warningsPlace) return 0
-
-        // Nothing recorded yet: the warnings on hand were made here, so keep them.
-        if (settings.warningsPlace == null) {
-            userPreferences.setWarningsPlace(place)
-            return 0
-        }
-
-        Logger.d(TAG, "Location moved; clearing the warnings made for the previous place")
-        val stale = queue.pendingNames()
-        stale.forEach { queue.cancel(it) }
-        notifiedAlertDao.deleteAll()
-
-        userPreferences.setWarningsPlace(place)
-        return stale.size
-    }
 
     /** @return how many warnings were cancelled. */
     private suspend fun cancelWarningsMissingFrom(wanted: Set<String>): Int {
