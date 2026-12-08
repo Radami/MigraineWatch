@@ -6,8 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.location.Location
 import android.os.SystemClock
-import android.util.Log
 import com.google.android.gms.location.LocationServices
+import com.radami.migrainewatch.logging.Logger
 
 /**
  * Feeds Play Services a fake position, so a move can be shown without travelling. Every app
@@ -45,13 +45,13 @@ class DebugMockLocationReceiver : BroadcastReceiver() {
         // Turning it off needs no position.
         if (intent.getBooleanExtra(EXTRA_OFF, false)) {
             client.setMockMode(false)
-                .addOnSuccessListener { Log.i(TAG, "Mock mode off") }
-                .addOnFailureListener { Log.e(TAG, "Could not turn mock mode off", it) }
+                .addOnSuccessListener { Logger.d(TAG, "Mock mode off") }
+                .addOnFailureListener { Logger.e(TAG, "Could not turn mock mode off", it) }
             return
         }
 
         if (!intent.hasExtra(EXTRA_LAT) || !intent.hasExtra(EXTRA_LON)) {
-            Log.w(TAG, "Pass --ef $EXTRA_LAT and --ef $EXTRA_LON, or --ez $EXTRA_OFF true")
+            Logger.w(TAG, "Pass --ef $EXTRA_LAT and --ef $EXTRA_LON, or --ez $EXTRA_OFF true")
             return
         }
 
@@ -67,8 +67,8 @@ class DebugMockLocationReceiver : BroadcastReceiver() {
         val pending = goAsync()
         client.setMockMode(true)
             .continueWithTask { client.setMockLocation(location) }
-            .addOnSuccessListener { Log.i(TAG, "Faked ${location.latitude}, ${location.longitude}") }
-            .addOnFailureListener { Log.e(TAG, "Could not fake the position; is mock_location allowed?", it) }
+            .addOnSuccessListener { Logger.d(TAG, "Faked ${location.latitude}, ${location.longitude}") }
+            .addOnFailureListener { Logger.e(TAG, "Could not fake the position; is mock_location allowed?", it) }
             .addOnCompleteListener { pending.finish() }
     }
 }

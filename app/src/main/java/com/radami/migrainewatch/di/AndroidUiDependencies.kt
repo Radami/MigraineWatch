@@ -1,6 +1,7 @@
 package com.radami.migrainewatch.di
 
 import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
+import com.radami.migrainewatch.data.location.DeviceLocation
 import com.radami.migrainewatch.data.location.LocationUpkeep
 import com.radami.migrainewatch.data.location.PlaceNamer
 import com.radami.migrainewatch.data.preferences.UserPreferences
@@ -28,5 +29,6 @@ class AndroidUiDependencies @Inject constructor(
     override val alertDebugTools: AlertDebugTools,
     override val appInfo: AppInfo,
     override val locationUpkeep: LocationUpkeep,
+    override val deviceLocation: DeviceLocation,
     override val placeNamer: PlaceNamer
 ) : UiDependencies

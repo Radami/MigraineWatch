@@ -45,7 +45,7 @@ geocoder (Google on Android, Apple on iOS), which names the device's position af
 
 ### 2.1 Overview
 
-**Four inputs drive the app, and everything they feed runs on the device.** The screens and the
+**Five inputs drive the app, and everything they feed runs on the device.** The screens and the
 background refresh are the only ways in. Both go through the shared domain and data layers, and
 warnings leave through a native queue as local notifications.
 
@@ -55,6 +55,7 @@ flowchart TB
         user(["User<br/>taps, settings, symptom logs"])
         gps(["Device location<br/>Play Services / Core Location"])
         meteo(["Open-Meteo<br/>forecast, archive, city search"])
+        geo(["Platform geocoder<br/>Google / Apple"])
         sched(["OS scheduler<br/>WorkManager / BGAppRefreshTask"])
     end
 
@@ -86,6 +87,8 @@ flowchart TB
     gps -->|moves| refresh
     meteo -->|city search| screens
     meteo -->|hourly pressure| repo
+    geo -->|place name| screens
+    geo -->|place name| refresh
     sched --> refresh
 
     screens -->|events, outlook| usecase
@@ -118,6 +121,7 @@ Solid arrows are calls. Dotted arrows are changes the monitor watches for.
 | Device location | Onboarding, each app open, and the OS waking the app after a move | The saved location ([§5.5](#55-following-the-device)) |
 | Open-Meteo forecast and archive | `PressureRepository` | Stored hourly readings |
 | Open-Meteo city search | Onboarding and Settings | The saved location |
+| Platform geocoder | Onboarding's "use my location", and each saved move | The saved location's name ([§5.5](#names-never-coordinates)) |
 | OS scheduler | Background refresh | A fetch, then a reconcile |
 
 ### 2.2 Modules
@@ -639,8 +643,11 @@ fun PressureSpan.isSameEventAs(other: PressureSpan): Boolean
 ```
 
 `AlertDetector` calls it to merge windows into one event (step 2 of
-[§3.2](#32-alertdetectordetect--the-core-algorithm)). The decider calls it to match events to
-warnings already sent, and the Android worker calls it again at fire time.
+[§3.2](#32-alertdetectordetect--the-core-algorithm)). Matching an event to warnings already sent
+goes through `DeliveredWarning.covers()`, which calls it and also checks where the user was told
+([where a warning counts](#where-a-warning-counts)). The decider uses `covers()`, and the
+Android worker uses it again at fire time, after `isSameEventAs` confirms the event is still in
+the forecast.
 
 Sharing one rule is deliberate. A stricter match, say by exact start time, would take an hour's
 shift for a new event and announce it twice. A looser one could take two events for one, and
@@ -1177,7 +1184,9 @@ the device's zone. See [§6](#6-time-and-time-zones).
 ### 5.5 Following the device
 
 **"Use my location" follows the user: the system wakes the app after a move of 10 km or more,
-even when it isn't running.** A user who relies on warnings may not open the app for weeks, so
+even when it isn't running.** On Android the request is low power with a one-hour interval, so a
+wake can come up to an hour after the move. iOS wakes sooner, on smaller moves, and the app
+applies the 10 km rule itself ([below](#a-move-is-10-km-or-more)). A user who relies on warnings may not open the app for weeks, so
 checking only on open would leave them with the last city's warnings.
 
 A city picked by name (`LocationSource.MANUAL`) stays put. Only a GPS location is followed.
@@ -1207,7 +1216,8 @@ enum class LocationTracking {
 | (chosen city) | Never; the user picked it | Chosen city |
 
 `WhileOpen` and `Off` draw their line as a warning. Tapping it explains the problem and asks
-again, or opens the app's page in Settings once the system won't ask any more.
+again, or opens the app's page in Settings once the system won't ask any more. On Android, when
+location is off for the whole phone, it opens the system's Location settings instead.
 
 **The status line always shows in Settings, and on Today and Pressure only when it is red.**
 A line that only says all is well, on every screen, repeats Settings; a problem is worth
@@ -1334,7 +1344,8 @@ way it shows blocked notifications: a red card under the location, with the fix.
 | Chosen city | "Chosen city" | none | — |
 
 The red line and the button do the same thing: the explanation Google Play requires, then the
-request, or the system's settings once it won't ask any more. Back in the app, the upkeep runs
+request, or the app's page in Settings once the system won't ask any more (on Android, the
+Location settings when location is off for the whole phone). Back in the app, the upkeep runs
 again and follows if it now may.
 
 #### Asking for background location
@@ -1814,7 +1825,7 @@ iOS development always uses the live API.
 |---|---|---|
 | Everything that lists or warns goes through `PressureAlertUseCase` | One answer to "which events are current" | [§3.4](#34-pressurealertusecase--the-single-definition-of-current-events) |
 | Detection reads 72 h back; relevance is 24 h | Shorter, an underway event looks new every refresh | [§3.4](#detection-reads-72-hours-back) |
-| Event identity is `isSameEventAs` alone | Detection and warnings must agree on one event | [§4.3](#event-identity) |
+| Event identity is `isSameEventAs` alone; a sent warning also needs to be within 150 km (`covers()`) | Detection and warnings must agree on one event | [§4.3](#event-identity) |
 | `reconcile()` rebuilds the whole queue | A sensitivity change must work both ways | [§4.2](#42-alertreconciler--make-the-queue-match) |
 | Sent warnings are read by `notifiedDateTime`, not the event's start | Otherwise an underway event's record expires at once | [§5.3](#notified-alerts) |
 | A warning is recorded only once it reached the system | Otherwise a lost post is never retried | [§4.4](#44-android-check-at-fire-time) |
