@@ -1,5 +1,6 @@
 package com.radami.migrainewatch.ui.screens.pressure
 
+import androidx.compose.ui.unit.Dp
 import com.radami.migrainewatch.ui.components.ForecastUpdatedLine
 import com.radami.migrainewatch.ui.components.LocationHeader
 import com.radami.migrainewatch.ui.components.LocationStatusDisplay
@@ -83,9 +84,14 @@ private enum class ChartVisibility { InView, OutOfView }
 /** Everything the Alerts card lists, held together so it animates as one crossfade, not per-row. */
 private data class AlertListing(val rows: List<AlertWindow>, val hidden: Int)
 
+/**
+ * @param bottomBarClearance how far the bottom bar reaches over the foot of this tab; the list
+ *   leaves that much room under its last item.
+ */
 @Composable
 fun PressureScreen(
     onChangeLocation: () -> Unit,
+    bottomBarClearance: Dp,
     dependencies: UiDependencies = LocalUiDependencies.current,
     viewModel: PressureViewModel = viewModel { PressureViewModel.create(dependencies) }
 ) {
@@ -106,8 +112,9 @@ fun PressureScreen(
             start = SCREEN_EDGE_PADDING,
             top = SCREEN_EDGE_PADDING,
             end = SCREEN_EDGE_PADDING,
-            // The last item, the forecast's age or the app's details, stays clear of the FAB.
-            bottom = FAB_CLEARANCE
+            // The last item, the forecast's age or the app's details, stays clear of the FAB
+            // and of the bar it sits on.
+            bottom = FAB_CLEARANCE + bottomBarClearance
         ),
         verticalArrangement = Arrangement.spacedBy(ITEM_SPACING),
         // Disable dragging/overscroll when content fits, so it feels as static as the Today screen.

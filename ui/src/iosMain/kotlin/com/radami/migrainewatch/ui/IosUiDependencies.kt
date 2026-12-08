@@ -22,7 +22,6 @@ import platform.Foundation.NSBundle
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.Platform
 
-private const val DISPLAY_NAME_KEY = "CFBundleDisplayName"
 private const val VERSION_KEY = "CFBundleShortVersionString"
 
 /**
@@ -49,10 +48,9 @@ class IosUiDependencies(graph: IosAppGraph) : UiDependencies {
     override val placeNamer: PlaceNamer = graph.placeNamer
 }
 
-/** The name and version from the app's Info.plist; the build type from how Kotlin was compiled. */
+/** The version from the app's Info.plist; the build type from how Kotlin was compiled. */
 @OptIn(ExperimentalNativeApi::class)
 private fun bundleAppInfo(): AppInfo = AppInfo(
-    name = infoString(DISPLAY_NAME_KEY),
     version = infoString(VERSION_KEY),
     buildType = if (Platform.isDebugBinary) BuildType.DEBUG else BuildType.RELEASE
 )
