@@ -41,7 +41,7 @@ class PressureFetchWorker @AssistedInject constructor(
             .getOrElse { Result.retry() }
 
     private suspend fun refreshAndReconcile(): Result {
-        // Renews the move subscription and tells the user if following stopped. Its own catch:
+        // Renews the move subscription and reads how closely the app may follow. Its own catch:
         // a location problem must not cost the forecast for the place already saved.
         catchingFailures { locationUpkeep.run(LocationUpkeepTrigger.BackgroundRun) }
             .onFailure { Logger.e(TAG, "Location upkeep failed", it) }

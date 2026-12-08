@@ -1,10 +1,10 @@
 package com.radami.migrainewatch.ui.screens.today
 
-import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.data.model.PressureReading
 import com.radami.migrainewatch.data.model.SymptomEntry
 import com.radami.migrainewatch.data.model.toSymptomDay
 import com.radami.migrainewatch.data.preferences.AppSettings
+import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.data.repository.RefreshState
 import com.radami.migrainewatch.domain.AlertPhase
 import com.radami.migrainewatch.domain.AlertWindow

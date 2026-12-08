@@ -68,7 +68,8 @@ actual fun rememberLocationAccessRequest(onFinished: () -> Unit): (LocationAcces
         }
     }
 
-    return {
+    // The ask is iOS's concern. Android tells by itself whether it would still show its prompt.
+    return { _ ->
         when {
             // A permission is no use while location is off for the whole phone.
             !context.isLocationOn() -> {

@@ -837,7 +837,8 @@ forecast into the old place's history (issue #17).
 | Change | Same place? | What happens |
 |---|---|---|
 | Berlin → Kathmandu | No | Kathmandu's series is fetched beside Berlin's |
-| Kathmandu → back to Berlin | Yes, Berlin's again | Berlin's rows are read again, and the gap filled |
+| Kathmandu → back to Berlin, chosen city | Yes, Berlin's again | Berlin's rows are read again, and the gap filled |
+| Kathmandu → back to Berlin, from GPS | No | A new place: the fix is almost never the exact one saved before |
 | Berlin renamed "Berlin, Germany" | Yes | Nothing |
 | A GPS fix's zone is resolved | Yes | Nothing: the rows were fetched for that zone already |
 
@@ -847,8 +848,8 @@ place yet, and showing the old place's would be wrong.
 
 **Places left behind are deleted after 90 days.** A place is fetched hourly while it's current,
 so its newest fetch is when the user left it. After each stored fetch, every other place whose
-newest fetch is older than 90 days is deleted. Within that, a trip and back reuses the home
-series.
+newest fetch is older than 90 days is deleted. Within that, a trip and back to a chosen city
+reuses its series. From GPS the way back is a new place, and the old one is pruned in time.
 
 **Rows stored before readings carried a place are claimed on first start.** `MIGRATION_3_4`
 marks them as place (0, 0), `ReadingPlace.Unassigned`, since a migration can't read the
@@ -989,6 +990,11 @@ that, the gap is filled from the archive first.**
 
 The gap fill is skipped while the zone is unknown: `ReplacePlace` deletes the place's rows
 anyway. A failed gap fill is only logged. It thins the chart; it isn't a failed refresh.
+
+**A place from GPS starts with 30 days of history, not 60.** A fix arrives without a zone, so
+its first fetch is `ReplacePlace` and skips the archive. That fetch stores the 30 days the
+forecast call returns, so the next one finds no gap. The history then grows by an hour each
+hour.
 
 #### Empty responses are never written
 
@@ -1259,6 +1265,7 @@ Each run:
 | Trigger | Android | iOS |
 |---|---|---|
 | `AppOpened` | `MainActivity.onStart` | `IosAppGraph.appOpened()`, on every foreground |
+| `AppOpened` | When a location request returns: the background question, or the header's fix | The same |
 | `BackgroundRun` | `PressureFetchWorker`, before its fetch | `IosAppGraph.backgroundRun()`, and once at launch |
 
 A move between runs comes from the system:

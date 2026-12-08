@@ -1,20 +1,20 @@
 package com.radami.migrainewatch.ui
 
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.combine
-import com.radami.migrainewatch.logging.Logger
-import com.radami.migrainewatch.coroutines.catchingFailures
-import com.radami.migrainewatch.data.preferences.SettingsOrigin
-import com.radami.migrainewatch.data.location.LocationTracking
-import com.radami.migrainewatch.data.location.LocationUpkeep
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.radami.migrainewatch.coroutines.catchingFailures
+import com.radami.migrainewatch.data.location.LocationTracking
+import com.radami.migrainewatch.data.location.LocationUpkeep
 import com.radami.migrainewatch.data.preferences.LocationData
+import com.radami.migrainewatch.data.preferences.SettingsOrigin
 import com.radami.migrainewatch.data.preferences.UserPreferences
+import com.radami.migrainewatch.logging.Logger
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 
 /** What the app needs before any screen: whether a place has been set, and that place's zone. */

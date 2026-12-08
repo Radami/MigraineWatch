@@ -1,23 +1,23 @@
 package com.radami.migrainewatch.ui
 
-import kotlinx.coroutines.launch
-import com.radami.migrainewatch.ui.platform.rememberLocationAccessRequest
-import com.radami.migrainewatch.ui.platform.LocationAccessAsk
-import com.radami.migrainewatch.ui.components.LocationAccessDialog
-import com.radami.migrainewatch.logging.Logger
-import com.radami.migrainewatch.data.location.LocationUpkeepTrigger
-import com.radami.migrainewatch.data.location.LocationUpkeep
-import com.radami.migrainewatch.data.location.LocationTracking
-import com.radami.migrainewatch.coroutines.catchingFailures
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.radami.migrainewatch.coroutines.catchingFailures
+import com.radami.migrainewatch.data.location.LocationTracking
+import com.radami.migrainewatch.data.location.LocationUpkeep
+import com.radami.migrainewatch.data.location.LocationUpkeepTrigger
+import com.radami.migrainewatch.logging.Logger
+import com.radami.migrainewatch.ui.components.LocationAccessDialog
 import com.radami.migrainewatch.ui.navigation.AppNavigation
 import com.radami.migrainewatch.ui.navigation.Screen
+import com.radami.migrainewatch.ui.platform.LocationAccessAsk
+import com.radami.migrainewatch.ui.platform.rememberLocationAccessRequest
 import com.radami.migrainewatch.ui.theme.MigraineWatchTheme
+import kotlinx.coroutines.launch
 
 private const val TAG = "MigraineWatchApp"
 

@@ -1,7 +1,7 @@
 package com.radami.migrainewatch.ui.screens.settings
 
-import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.data.preferences.AlertSensitivity
+import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.format.AppDateFormats
 import com.radami.migrainewatch.notifications.NotificationPermissionState
 import kotlinx.datetime.LocalDate

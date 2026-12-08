@@ -1,24 +1,21 @@
 package com.radami.migrainewatch.ui.screens.onboarding
 
-import com.radami.migrainewatch.data.location.PlaceNamer
 import com.radami.migrainewatch.data.location.DevicePosition
+import com.radami.migrainewatch.data.location.PlaceNamer
 import com.radami.migrainewatch.data.preferences.CURRENT_LOCATION_NAME
 import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.data.preferences.LocationSource
 import com.radami.migrainewatch.data.preferences.UNKNOWN_TIMEZONE
-import com.radami.migrainewatch.notifications.NotificationPermissionState
-import io.mockk.slot
-import org.junit.Assert.assertTrue
-import kotlin.time.Clock
-import kotlin.time.Instant
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.data.remote.GeocodingApi
 import com.radami.migrainewatch.data.remote.dto.GeocodingResponse
 import com.radami.migrainewatch.data.remote.dto.GeocodingResult
+import com.radami.migrainewatch.notifications.NotificationPermissionState
 import com.radami.migrainewatch.ui.platform.NotificationPermissions
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -32,8 +29,11 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 /**
  * The city search sends a query only once typing pauses, and only the latest query's answer is

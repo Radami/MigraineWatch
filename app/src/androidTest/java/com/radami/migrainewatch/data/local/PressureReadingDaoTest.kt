@@ -182,7 +182,7 @@ class PressureReadingDaoTest {
 
     /**
      * A place whose newest fetch is older than the cutoff is deleted, whole. One fetched more
-     * recently stays, and so does the current place, however old its rows.
+     * recently stays whole, its old rows too, and so does the current place, however old its rows.
      */
     @Test
     fun deletePlacesLeftBeforeKeepsRecentAndCurrentPlaces() = runBlocking {
@@ -192,12 +192,18 @@ class PressureReadingDaoTest {
         val reykjavik = ReadingPlace(latitude = 64.15, longitude = -21.94)
 
         dao.insertHistorical(KATHMANDU, listOf(PressureReading(leftLongAgo, 1005f, 995f, leftLongAgo)))
-        dao.insertHistorical(reykjavik, listOf(PressureReading(leftRecently, 990f, 980f, leftRecently)))
+        dao.insertHistorical(
+            reykjavik,
+            listOf(
+                PressureReading(leftLongAgo, 995f, 985f, leftLongAgo),
+                PressureReading(leftRecently, 990f, 980f, leftRecently)
+            )
+        )
         dao.insertHistorical(BERLIN, listOf(PressureReading(leftLongAgo, 1013f, 1000f, leftLongAgo)))
 
         dao.deletePlacesLeftBefore(BERLIN.latitude, BERLIN.longitude, cutoff = now - CUTOFF_DAYS.days)
 
-        val placesLeft = dao.getAllRows().map { ReadingPlace(it.latitude, it.longitude) }.toSet()
-        assertEquals(setOf(BERLIN, reykjavik), placesLeft)
+        val rowsLeft = dao.getAllRows().groupingBy { ReadingPlace(it.latitude, it.longitude) }.eachCount()
+        assertEquals(mapOf(BERLIN to 1, reykjavik to 2), rowsLeft)
     }
 }

@@ -1,8 +1,8 @@
 package com.radami.migrainewatch.di
 
-import com.radami.migrainewatch.data.location.PlaceNamer
-import com.radami.migrainewatch.data.location.LocationUpkeep
 import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
+import com.radami.migrainewatch.data.location.LocationUpkeep
+import com.radami.migrainewatch.data.location.PlaceNamer
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.data.remote.GeocodingApi
 import com.radami.migrainewatch.data.repository.PressureRepository
