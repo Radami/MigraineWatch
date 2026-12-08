@@ -14,6 +14,7 @@ import com.radami.migrainewatch.data.location.DevicePosition
 import com.radami.migrainewatch.data.location.LocationCheck
 import com.radami.migrainewatch.data.location.LocationRefresher
 import com.radami.migrainewatch.data.repository.PressureRepository
+import com.radami.migrainewatch.data.repository.RefreshState
 import com.radami.migrainewatch.domain.AlertReconciler
 import com.radami.migrainewatch.logging.Logger
 import dagger.assisted.Assisted
@@ -46,10 +47,20 @@ class LocationUpdateWorker @AssistedInject constructor(
     }
 
     private suspend fun handle(position: DevicePosition): Result {
-        if (refresher.onFix(position) != LocationCheck.Moved) return Result.success()
+        // A retry follows a move already saved, so the same fix now reads as no move. Only
+        // the first run asks; a retry goes straight to the fetch that failed.
+        val retry = runAttemptCount > FIRST_ATTEMPT
+        if (!retry && refresher.onFix(position) != LocationCheck.Moved) return Result.success()
 
-        pressureRepository.refresh()
+        val outcome = pressureRepository.refresh()
+
+        // Always runs, as in the hourly fetch: the clock has moved even if the fetch failed.
         alertReconciler.reconcile()
+
+        // The new place has no forecast yet, and the hourly fetch may be up to an hour away,
+        // so a failed fetch is retried on WorkManager's backoff.
+        if (outcome == RefreshState.Failed) return Result.retry()
+
         return Result.success()
     }
 
@@ -61,6 +72,9 @@ class LocationUpdateWorker @AssistedInject constructor(
 
     companion object {
         private const val TAG = "LocationUpdateWorker"
+
+        /** WorkManager counts a work's runs from 0; any later run is a retry. */
+        private const val FIRST_ATTEMPT = 0
         private const val WORK_NAME = "location_update"
         private const val KEY_LATITUDE = "latitude"
         private const val KEY_LONGITUDE = "longitude"

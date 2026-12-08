@@ -71,8 +71,12 @@ interface PressureReadingDao {
         insertRows((historical + forecast).map { it.toRow(place) })
     }
 
-    /** Hands the rows stored before readings carried a place to [place]. See [ReadingPlace.Unassigned]. */
-    @Query("UPDATE pressure_readings SET latitude = :latitude, longitude = :longitude WHERE latitude = 0 AND longitude = 0")
+    /**
+     * Hands the rows stored before readings carried a place to [place]. See [ReadingPlace.Unassigned].
+     * An hour the place already has keeps its own, fresher row; the old one stays unassigned
+     * until [deletePlacesLeftBefore] prunes it, rather than failing the claim on every start.
+     */
+    @Query("UPDATE OR IGNORE pressure_readings SET latitude = :latitude, longitude = :longitude WHERE latitude = 0 AND longitude = 0")
     suspend fun claimUnassigned(latitude: Double, longitude: Double)
 
     /**
