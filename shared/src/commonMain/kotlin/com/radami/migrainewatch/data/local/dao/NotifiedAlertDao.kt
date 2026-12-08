@@ -25,8 +25,8 @@ interface NotifiedAlertDao {
 
     /**
      * Forgets warnings queued ahead and not yet due: rows dated after [now] for a [direction]
-     * event starting from [from] up to [until]. Rows already due are history and stay, since
-     * they are what stops an event being announced twice.
+     * event starting from [from] up to [until], wherever they were queued for. Rows already due
+     * are history and stay, since they are what stops an event being announced twice.
      */
     @Query(
         "DELETE FROM notified_alerts WHERE direction = :direction " +
@@ -35,9 +35,8 @@ interface NotifiedAlertDao {
     suspend fun deleteQueuedAhead(direction: String, from: Instant, until: Instant, now: Instant)
 
     /**
-     * Forgets every warning, delivered or queued ahead. Used when the location changes, since
-     * a warning for the old place says nothing about the new one, and by debug settings to
-     * make the same mock scenario announceable again.
+     * Forgets every warning, delivered or queued ahead. Debug-only: it makes an event
+     * announceable again, which is what lets the same mock scenario be tested more than once.
      */
     @Query("DELETE FROM notified_alerts")
     suspend fun deleteAll()

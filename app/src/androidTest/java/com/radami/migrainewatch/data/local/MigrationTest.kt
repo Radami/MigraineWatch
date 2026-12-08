@@ -121,4 +121,49 @@ class MigrationTest {
             }
         }
     }
+
+    /**
+     * Every sent warning must survive the table rebuild, values intact, with no place. Losing
+     * one would announce its event again; an unassigned row counts wherever the user is.
+     */
+    @Test
+    fun migration3To4_keepsEverySentWarningWithoutAPlace() {
+        val startMillis = 1_780_000_000_000L
+        val endMillis = 1_780_072_000_000L
+        val notifiedMillis = 1_779_956_800_000L
+        val thresholdHpa = 6.0
+
+        helper.createDatabase(3).use { connection ->
+            connection.prepare(
+                "INSERT INTO notified_alerts " +
+                    "(startDateTime, endDateTime, direction, thresholdHpa, notifiedDateTime) " +
+                    "VALUES (?, ?, ?, ?, ?)"
+            ).use { insert ->
+                insert.bindLong(1, startMillis)
+                insert.bindLong(2, endMillis)
+                insert.bindText(3, "drop")
+                insert.bindDouble(4, thresholdHpa)
+                insert.bindLong(5, notifiedMillis)
+                insert.step()
+            }
+        }
+
+        // Also validates the rebuilt table against the exported v4 schema, primary key included.
+        helper.runMigrationsAndValidate(4, listOf(MIGRATION_3_4)).use { migrated ->
+            migrated.prepare(
+                "SELECT latitude, longitude, startDateTime, endDateTime, direction, thresholdHpa, notifiedDateTime " +
+                    "FROM notified_alerts"
+            ).use { row ->
+                assertTrue(row.step())
+                assertEquals(ReadingPlace.Unassigned.latitude, row.getDouble(0), 0.0)
+                assertEquals(ReadingPlace.Unassigned.longitude, row.getDouble(1), 0.0)
+                assertEquals(startMillis, row.getLong(2))
+                assertEquals(endMillis, row.getLong(3))
+                assertEquals("drop", row.getText(4))
+                assertEquals(thresholdHpa, row.getDouble(5), 0.0)
+                assertEquals(notifiedMillis, row.getLong(6))
+                assertFalse("More rows than were stored", row.step())
+            }
+        }
+    }
 }

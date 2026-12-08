@@ -2,6 +2,7 @@ package com.radami.migrainewatch.notifications
 
 import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
 import com.radami.migrainewatch.data.model.NotifiedAlert
+import com.radami.migrainewatch.data.model.ReadingPlace
 import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.domain.AlertPhase
@@ -51,7 +52,10 @@ class LocalNotificationAlertQueueTest {
         val rows = mutableListOf<NotifiedAlert>()
 
         override suspend fun insert(alert: NotifiedAlert) {
-            rows.removeAll { it.startDateTime == alert.startDateTime && it.direction == alert.direction }
+            rows.removeAll {
+                it.latitude == alert.latitude && it.longitude == alert.longitude &&
+                    it.startDateTime == alert.startDateTime && it.direction == alert.direction
+            }
             rows += alert
         }
 
@@ -103,14 +107,36 @@ class LocalNotificationAlertQueueTest {
     }
 
     @Test
-    fun aScheduledWarningIsRecordedForTheTimeItWillShow() = runTest {
+    fun aScheduledWarningIsRecordedForTheTimeItWillShowAndWhereTheUserIs() = runTest {
+        userPreferences.saveLocation(
+            LocationData(source = "manual", lat = 27.7172, lon = 85.324, name = "Kathmandu", timezone = "Asia/Kathmandu")
+        )
+
         queue.schedule(NAME, pending, NOW)
 
         val threshold = userPreferences.settings.first().alertThresholdHpa
         assertEquals(
-            listOf(NotifiedAlert(EVENT_START, EVENT_END, PressureDirection.DROP.wireName, threshold, NOTIFY_AT)),
+            listOf(
+                NotifiedAlert(
+                    latitude = 27.7172,
+                    longitude = 85.324,
+                    startDateTime = EVENT_START,
+                    endDateTime = EVENT_END,
+                    direction = PressureDirection.DROP.wireName,
+                    thresholdHpa = threshold,
+                    notifiedDateTime = NOTIFY_AT
+                )
+            ),
             dao.rows
         )
+    }
+
+    /** Recorded as no place, which counts anywhere: a warning without a place can't repeat. */
+    @Test
+    fun aWarningScheduledWithNoLocationSetIsRecordedWithoutAPlace() = runTest {
+        queue.schedule(NAME, pending, NOW)
+
+        assertEquals(ReadingPlace.Unassigned, dao.rows.single().let { ReadingPlace(it.latitude, it.longitude) })
     }
 
     @Test
@@ -161,7 +187,15 @@ class LocalNotificationAlertQueueTest {
 
     @Test
     fun cancellingKeepsAWarningAlreadyShown() = runTest {
-        val shown = NotifiedAlert(EVENT_START, EVENT_END, PressureDirection.DROP.wireName, 6f, NOW - 60.minutes)
+        val shown = NotifiedAlert(
+            latitude = 27.7172,
+            longitude = 85.324,
+            startDateTime = EVENT_START,
+            endDateTime = EVENT_END,
+            direction = PressureDirection.DROP.wireName,
+            thresholdHpa = 6f,
+            notifiedDateTime = NOW - 60.minutes
+        )
         dao.insert(shown)
 
         queue.cancel(NAME)

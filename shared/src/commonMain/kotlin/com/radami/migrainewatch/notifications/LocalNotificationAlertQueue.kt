@@ -2,6 +2,7 @@ package com.radami.migrainewatch.notifications
 
 import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
 import com.radami.migrainewatch.data.model.NotifiedAlert
+import com.radami.migrainewatch.data.model.ReadingPlace
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.domain.AlertWarningName
 import com.radami.migrainewatch.domain.AlertWarningQueue
@@ -75,8 +76,13 @@ class LocalNotificationAlertQueue(
         // An earlier forecast of the same event may have started at another minute of the hour,
         // so its row has another key and would otherwise linger as a second pending warning.
         forgetQueuedAhead(name, now)
+
+        // Recorded where the user is now: on iOS that is when the warning is settled, not shown.
+        val place = settings.knownPlace ?: ReadingPlace.Unassigned
         notifiedAlertDao.insert(
             NotifiedAlert(
+                latitude = place.latitude,
+                longitude = place.longitude,
                 startDateTime = alert.start,
                 endDateTime = alert.end,
                 direction = alert.direction.wireName,

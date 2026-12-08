@@ -1,5 +1,6 @@
 package com.radami.migrainewatch.domain
 
+import com.radami.migrainewatch.data.model.ReadingPlace
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -31,12 +32,14 @@ object AlertNotificationDecider {
     /**
      * @param alerts events currently in the forecast, from `PressureAlertUseCase`.
      * @param alreadyNotified warnings the user has been sent; recent ones suffice.
+     * @param place where the user is now, or null when the settings can't say.
      * @return the complete set to schedule, ordered by fire time. Anything scheduled but
      *   missing here has stopped qualifying and gets cancelled.
      */
     fun decide(
         alerts: List<AlertWindow>,
         alreadyNotified: List<DeliveredWarning>,
+        place: ReadingPlace?,
         notificationsEnabled: Boolean,
         now: Instant
     ): List<PendingAlertNotification> {
@@ -45,8 +48,9 @@ object AlertNotificationDecider {
         return alerts
             // An event that has already finished is history, not a warning.
             .filter { it.end > now }
-            // A warning already sent for the same event covers it, even if the event has moved.
-            .filterNot { alert -> alreadyNotified.any { it.isSameEventAs(alert) } }
+            // A warning already sent for the same event nearby covers it, even if the event has
+            // moved; one sent far away was for other weather.
+            .filterNot { alert -> alreadyNotified.any { it.covers(alert, place) } }
             .map { alert ->
                 PendingAlertNotification(alert, notifyAt(alert, now), AlertPhase.of(alert, now))
             }

@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 4,
-    "identityHash": "9884183599df0e59f514a72fb6a76628",
+    "identityHash": "c3109317c00c7e99ec4290d00cf7a5e0",
     "entities": [
       {
         "tableName": "pressure_readings",
@@ -118,8 +118,20 @@
       },
       {
         "tableName": "notified_alerts",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`startDateTime` INTEGER NOT NULL, `endDateTime` INTEGER NOT NULL DEFAULT 0, `direction` TEXT NOT NULL, `thresholdHpa` REAL NOT NULL, `notifiedDateTime` INTEGER NOT NULL, PRIMARY KEY(`startDateTime`, `direction`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`latitude` REAL NOT NULL, `longitude` REAL NOT NULL, `startDateTime` INTEGER NOT NULL, `endDateTime` INTEGER NOT NULL DEFAULT 0, `direction` TEXT NOT NULL, `thresholdHpa` REAL NOT NULL, `notifiedDateTime` INTEGER NOT NULL, PRIMARY KEY(`latitude`, `longitude`, `startDateTime`, `direction`))",
         "fields": [
+          {
+            "fieldPath": "latitude",
+            "columnName": "latitude",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "longitude",
+            "columnName": "longitude",
+            "affinity": "REAL",
+            "notNull": true
+          },
           {
             "fieldPath": "startDateTime",
             "columnName": "startDateTime",
@@ -155,6 +167,8 @@
         "primaryKey": {
           "autoGenerate": false,
           "columnNames": [
+            "latitude",
+            "longitude",
             "startDateTime",
             "direction"
           ]
@@ -163,7 +177,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '9884183599df0e59f514a72fb6a76628')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c3109317c00c7e99ec4290d00cf7a5e0')"
     ]
   }
 }

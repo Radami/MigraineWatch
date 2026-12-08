@@ -19,6 +19,8 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import androidx.work.Configuration
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.radami.migrainewatch.MainActivity
@@ -72,6 +74,9 @@ class LocationFollowingTest {
 
         /** A wake goes through Play Services, a broadcast, WorkManager and a fetch. */
         const val WAKE_TIMEOUT_MILLIS = 30_000L
+
+        /** The tag WorkManagerAlertQueue gives every queued warning. */
+        const val ALERT_WORK_TAG = "alert_notification"
 
         /** Close enough to call a saved position the one faked; a move is 10 km. */
         const val SAME_PLACE_METERS = 1_000.0
@@ -250,13 +255,12 @@ class LocationFollowingTest {
         val moved = awaitSavedPosition(ZURICH)
         assertTrue(moved.location.followsDevice)
 
-        // Warnings are rebuilt for the place they are now for.
+        // Warnings are rebuilt for the new place: the mock forecast's events are queued.
         runBlocking {
             withTimeout(WAKE_TIMEOUT_MILLIS) {
-                userPreferences.settings.first { settings ->
-                    val place = settings.warningsPlace ?: return@first false
-                    distanceMeters(DevicePosition(place.latitude, place.longitude), ZURICH) < SAME_PLACE_METERS
-                }
+                WorkManager.getInstance(context)
+                    .getWorkInfosByTagFlow(ALERT_WORK_TAG)
+                    .first { infos -> infos.any { it.state == WorkInfo.State.ENQUEUED } }
             }
         }
     }

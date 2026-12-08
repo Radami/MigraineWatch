@@ -527,17 +527,17 @@ cancelled. Lower it and a new one is scheduled.
 
 Each run:
 
-1. Clears the warnings of a place the user has left ([below](#warnings-belong-to-a-place)).
-2. Reads the settings, the events in the forecast (`PressureAlertUseCase.currentAlerts`) and the
+1. Reads the settings, the events in the forecast (`PressureAlertUseCase.currentAlerts`) and the
    warnings sent in the last 7 days (`notified_alerts`). Rows dated after now are skipped: on
    iOS they are warnings still queued, not sent ([§4.5](#45-ios-decide-at-schedule-time)).
-3. Asks `AlertNotificationDecider.decide()` which warnings should be queued.
-4. Cancels queued warnings missing from that list, and schedules every warning in it.
-5. Deletes history rows older than 30 days.
-6. Reports the outcome on `results`: `Success(pending, cancelled)` or `Failed`. The debug
+2. Asks `AlertNotificationDecider.decide()` which warnings should be queued, for where the user
+   is now.
+3. Cancels queued warnings missing from that list, and schedules every warning in it.
+4. Deletes history rows older than 30 days.
+5. Reports the outcome on `results`: `Success(pending, cancelled)` or `Failed`. The debug
    settings show it.
 
-Three details:
+Four details:
 
 - **One run at a time.** A `Mutex` serialises runs. Two runs at once could interleave their
   reads and writes, and the one that read older settings could finish last.
@@ -548,38 +548,9 @@ Three details:
 - **A failure never reaches the caller.** It is logged and reported as `Failed`; the next
   trigger tries again.
 
-#### Warnings belong to a place
-
-**When the saved location moves, every queued warning is cancelled and the sent history is
-forgotten.**
-
-An event is matched by direction and time alone ([§4.3](#event-identity)), not by place. So
-without this, a warning sent for Berlin would count as already sent for an overlapping Zurich
-drop, and the Zurich drop would never be announced.
-
-The preferences keep the place the warnings were worked out for (`warningsPlace`,
-[§5.4](#54-preferences)). Step 1 compares it with the saved location:
-
-| Saved location | `warningsPlace` | What step 1 does |
-|---|---|---|
-| Zurich | Berlin | Cancel all queued, delete all history, record Zurich |
-| Zurich | Zurich | Nothing |
-| Zurich | none | Record Zurich, keep everything (first run after an upgrade) |
-| none set | Berlin | Nothing |
-| fallback settings | any | Nothing |
-
-- **Clear first, then record.** If the clear fails part way, Berlin stays recorded and the next
-  run clears again.
-- **Clear before reading the history.** Otherwise the run that notices the move would still
-  read Berlin's warnings, and suppress Zurich's.
-- **No location and fallback settings say nothing about where the user is**, so they never
-  clear.
-- The check runs on every reconcile rather than on a settings watch, so it holds across
-  processes: a move saved while the app was closed is caught by the next run, whatever starts
-  it.
-
-Notifications already showing for Berlin stay in the tray. Only what is queued and the
-history are cleared.
+- **A move needs no step of its own.** Each sent warning records where the user was told, and
+  the decider only counts it near there ([where a warning counts](#where-a-warning-counts)).
+  Nothing is cleared, so nothing has to notice the move, in this process or any other.
 
 ### 4.3 `AlertNotificationDecider` — what should be queued
 
@@ -587,6 +558,7 @@ history are cleared.
 fun decide(
     alerts: List<AlertWindow>,               // events in the forecast now, from PressureAlertUseCase
     alreadyNotified: List<DeliveredWarning>, // warnings already sent in the last 7 days
+    place: ReadingPlace?,                    // where the user is now; null when settings can't say
     notificationsEnabled: Boolean,           // the user's switch in Settings
     now: Instant
 ): List<PendingAlertNotification>
@@ -608,7 +580,9 @@ How it builds the list:
 
 1. If the user switched notifications off, the list is empty.
 2. Events that have already ended are left out.
-3. Events a sent warning already covers are left out (see [event identity](#event-identity)).
+3. Events a sent warning already covers are left out: the same event
+   ([event identity](#event-identity)), told near where the user is now
+   ([where a warning counts](#where-a-warning-counts)).
 4. Each remaining event gets a time and a phase:
    - **`AHEAD`**, not started yet: the warning lands `LEAD_TIME` (12 hours) before the start. If
      that moment has passed, it lands now: late beats never.
@@ -675,6 +649,59 @@ the second would never be announced.
 `DeliveredWarning` keeps no delta and no threshold, so changing sensitivity can't make an
 already-announced event look new.
 
+#### Where a warning counts
+
+**A sent warning covers its event only within 150 km (`SAME_WEATHER_METERS`) of where the user
+was told.**
+
+Event identity is direction and time alone, so it can't tell places apart. Pressure changes come
+with weather systems hundreds of kilometres across. Within that distance an overlapping event is
+the same weather, and the user already knows about it. Further away it is other weather, and
+needs its own warning.
+
+```kotlin
+data class DeliveredWarning(
+    override val start: Instant,
+    override val end: Instant,
+    override val direction: PressureDirection,
+    val place: ReadingPlace?   // where the user was told; null for rows from before places were kept
+) : PressureSpan
+
+/** The same event, told within SAME_WEATHER_METERS of [place]. */
+fun DeliveredWarning.covers(event: PressureSpan, place: ReadingPlace?): Boolean
+```
+
+The user lives in Berlin (52.52, 13.41). The drop from [§3.2](#worked-example) was announced
+there on Sunday at 18:00. On Monday at 08:30 the GPS location follows them somewhere else, and the
+reconciler runs:
+
+```
+Berlin ●──── 15 km ──── office          covered: same weather, not announced again
+       ●──────────── 255 km ──────────── Hamburg                       announced
+       ●────────────────────────── 670 km ──────────────────────── Zurich   announced
+                         ◄─── 150 km ───►
+```
+
+| Now at | Distance from where told | Covered? |
+|---|---|---|
+| The office, 52.52, 13.63 | 15 km | Yes: the 10 km move rule makes it a move, but it's the same weather |
+| Hamburg | 255 km | No: announced, underway, at once |
+| Zurich | 670 km | No |
+| Back in Berlin on Monday evening, after Zurich | under 1 km | Yes: Berlin's row is still there |
+
+Nothing is ever deleted for a move, so a trip and back finds the home warnings where it left
+them. The same event told at two places is two rows: the place is part of the key
+([§5.3](#notified-alerts)).
+
+**When a place is unknown, the event alone is matched**, as it was before warnings carried a
+place. That is a warning row from before `MIGRATION_3_4`, or settings that can't be read. A
+repeated warning is the failure a user notices, so the unknown side never re-announces.
+
+**The 150 km is separate from the 10 km move rule** ([§5.5](#a-move-is-10-km-or-more)). That
+one asks whether the forecast is still right, which terrain changes within a few kilometres.
+This one asks whether an event is the same weather. One distance can't answer both: at 10 km a
+daily commute re-announced every warning.
+
 ### 4.4 Android: check at fire time
 
 Each queued warning is a delayed `AlertNotificationWorker`, named as in
@@ -685,11 +712,11 @@ event moves its warning.
 
 1. Are notifications still enabled?
 2. Is the event still in the forecast (by overlap)? Up to an hour can pass between reconciles.
-3. Was it already sent (by overlap, not just by direction)? A drop announced this morning must
-   not silence a new one this evening.
+3. Was it already sent (by overlap, not just by direction, and nearby)? A drop announced this
+   morning must not silence a new one this evening, nor one 670 km away.
 4. What is the phase now? Work can run hours late, and an event that was ahead may have started.
 
-Only a **successful post** writes a `notified_alerts` row, dated now. If posting fails because
+Only a **successful post** writes a `notified_alerts` row, dated now, at the saved location. If posting fails because
 the permission was revoked, the worker returns `retry`, not "sent".
 
 `AlertNotifier` posts on one channel. Each notification's id comes from the event's start minute
@@ -704,11 +731,12 @@ rather than trusting a stale copy.
 
 - The title and body are written at schedule time, with the same shared `format` functions
   Android uses.
-- Each scheduled warning gets a `notified_alerts` row **dated at its fire time**, in the future.
+- Each scheduled warning gets a `notified_alerts` row **dated at its fire time**, in the future,
+  at the saved location as of scheduling.
   The reconciler skips rows dated after now; counting one would cancel the very warning it
   stands for. Once the fire time passes, the same row reads as "sent".
-- Cancelling a warning deletes its future-dated row (`deleteQueuedAhead`). Rows already due are
-  history and stay.
+- Cancelling a warning deletes its future-dated row (`deleteQueuedAhead`), whatever its place.
+  Rows already due are history and stay.
 - If posting isn't allowed, nothing is scheduled and no row is written. The next reconcile
   offers the warning again once the user allows notifications.
 - Fire times use a UTC calendar trigger: one exact moment, whatever the device's zone. A warning
@@ -980,13 +1008,15 @@ committed, and every version bump needs a migration and a test.
 |---|---|---|
 | `pressure_readings` | `(latitude, longitude, dateTime)` | One hour's pressure at one place, and when it was fetched |
 | `symptom_entries` | `date` (ISO string) | One entry per day ([below](#symptom-entries)) |
-| `notified_alerts` | `(startDateTime, direction)` | Warnings sent or queued ([below](#notified-alerts)) |
+| `notified_alerts` | `(latitude, longitude, startDateTime, direction)` | Warnings sent or queued, and where the user was told ([below](#notified-alerts)) |
 
 Instants are stored as epoch milliseconds.
 
-`MIGRATION_3_4` added the place to `pressure_readings`. SQLite can't change a primary key in
-place, so the table is rebuilt, and existing rows are kept as place (0, 0) until claimed
-([§5.2](#readings-belong-to-a-place)).
+`MIGRATION_3_4` added the place to `pressure_readings` and `notified_alerts`. SQLite can't
+change a primary key in place, so both tables are rebuilt, and existing rows are kept as place
+(0, 0). Readings are claimed for the saved location on first start
+([§5.2](#readings-belong-to-a-place)). Warnings stay unassigned and count anywhere until they
+age out ([§4.3](#where-a-warning-counts)).
 
 The entity is `PressureReadingRow`. Everything outside the data layer sees `PressureReading`,
 the same row without its place: queries return it directly.
@@ -1003,8 +1033,10 @@ was created and updated. Triggers are stored comma-joined, in the order the pick
 - `notifiedDateTime` is when the user was told. On iOS it can be in the future: the warning is
   queued, not yet shown ([§4.5](#45-ios-decide-at-schedule-time)).
 - `thresholdHpa` is kept for debugging only. Matching never reads it.
-- **Rows carry no place.** A move deletes them all instead
-  ([§4.2](#warnings-belong-to-a-place)).
+- **Each row keeps where the user was told**: the saved location's coordinates, or (0, 0) when
+  the settings couldn't say. The place is part of the key, so the same event told in Berlin
+  and in Zurich is two rows, and the second doesn't overwrite the first
+  ([§4.3](#where-a-warning-counts)).
 
 **History is read by `notifiedDateTime`, never by the event's start.** An underway event is
 recorded with a start that is already hours old. Filtering on the start made such a record
@@ -1038,7 +1070,6 @@ data class AppSettings(
     val notificationPermissionRequested: Boolean,  // the Android dialog was shown; default false
     val onboardingComplete: Boolean,               // default false
     val location: LocationData,
-    val warningsPlace: ReadingPlace?,              // where the warnings were worked out; null until first set
     val backgroundLocationAsked: Boolean,          // the background location question was put; default false
     val origin: SettingsOrigin                     // STORED, or FALLBACK while the store can't be read
 )
@@ -1067,10 +1098,6 @@ AppSettings(
 
 `notificationsEnabled` is the user's intent only, never the OS permission
 ([§4.6](#46-notification-permission-intent-vs-capability)).
-
-`warningsPlace` is written only by `AlertReconciler`, as two keys, `warnings_lat` and
-`warnings_lon`. It is null unless both are stored
-([§4.2](#warnings-belong-to-a-place)).
 
 #### Reading never stops
 
@@ -1240,7 +1267,7 @@ Tue 11:38  The phone reaches Zurich; the system wakes the app
   │
   └─ Moved: fetch for Zurich, then reconcile
        PressureRepository reads Zurich's own rows (§5.2)
-       AlertReconciler clears Berlin's warnings (§4.2)
+       Berlin's sent warnings don't count 670 km away (§4.3)
 ```
 
 #### A move is 10 km or more
@@ -1769,7 +1796,7 @@ iOS development always uses the live API.
 | The notification switch never mirrors the permission | Otherwise one denial turns warnings off for good | [§4.6](#46-notification-permission-intent-vs-capability) |
 | An empty fetch is never written | It would wipe the stored series | [§5.2](#empty-responses-are-never-written) |
 | Every reading read or written names its place | A move must never mix two places' series | [§5.2](#readings-belong-to-a-place) |
-| A move clears warnings before history is read | A Berlin warning must never suppress Zurich's | [§4.2](#warnings-belong-to-a-place) |
+| A sent warning counts only within 150 km of where it was told | A Berlin warning must never suppress Zurich's, nor a commute repeat one | [§4.3](#where-a-warning-counts) |
 | Location tracking is read live, never stored | The user can change the permission from outside the app | [§5.5](#how-closely-the-app-can-follow) |
 | A fix moves the location only from 10 km | GPS noise must not start a new place | [§5.5](#a-move-is-10-km-or-more) |
 | A device fix never replaces a chosen city | The user picked it | [§5.5](#a-move-is-10-km-or-more) |
