@@ -1,5 +1,6 @@
 package com.radami.migrainewatch.ui.screens.calendar
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -93,10 +94,18 @@ import kotlinx.datetime.YearMonth
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.onDay
 
+/** Space around the calendar's cards, on every side. */
+private val CALENDAR_EDGE_PADDING = 16.dp
+
+/**
+ * @param bottomBarClearance how far the bottom bar reaches over the foot of this tab; the list
+ *   leaves that much room under its last item.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalendarScreen(
     onLogEntry: (LocalDate) -> Unit,
+    bottomBarClearance: Dp,
     dependencies: UiDependencies = LocalUiDependencies.current,
     viewModel: CalendarViewModel = viewModel { CalendarViewModel.create(dependencies) }
 ) {
@@ -107,7 +116,13 @@ fun CalendarScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        // The bottom also leaves room for the bar, which sits over the foot of the list.
+        contentPadding = PaddingValues(
+            start = CALENDAR_EDGE_PADDING,
+            top = CALENDAR_EDGE_PADDING,
+            end = CALENDAR_EDGE_PADDING,
+            bottom = CALENDAR_EDGE_PADDING + bottomBarClearance
+        ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         // Disable dragging/overscroll when content fits, so it feels as static as the Today screen.
         userScrollEnabled = listState.canScrollForward || listState.canScrollBackward

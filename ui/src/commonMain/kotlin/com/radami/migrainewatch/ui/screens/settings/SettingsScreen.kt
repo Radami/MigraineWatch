@@ -1,5 +1,6 @@
 package com.radami.migrainewatch.ui.screens.settings
 
+import androidx.compose.ui.unit.Dp
 import com.radami.migrainewatch.ui.components.LocationHeader
 import com.radami.migrainewatch.ui.components.LocationProblemCard
 import com.radami.migrainewatch.ui.components.LocationStatusDisplay
@@ -58,17 +59,22 @@ import com.radami.migrainewatch.ui.platform.rememberOpenNotificationSettings
 import com.radami.migrainewatch.ui.platform.systemName
 import com.radami.migrainewatch.ui.theme.BrandTerracottaLight
 import com.radami.migrainewatch.ui.theme.FAINT_ALPHA
-import com.radami.migrainewatch.ui.theme.MUTED_ALPHA
 import com.radami.migrainewatch.ui.theme.SECONDARY_ALPHA
 import com.radami.migrainewatch.ui.theme.SUPPORTING_ALPHA
 import com.radami.migrainewatch.ui.theme.FAB_CLEARANCE
 import com.radami.migrainewatch.ui.theme.ITEM_SPACING
 import com.radami.migrainewatch.ui.theme.SCREEN_EDGE_PADDING
 
+/**
+ * @param bottomBarClearance how far the bottom bar reaches over the foot of this tab; the list
+ *   leaves that much room under its last item.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     onChangeLocation: () -> Unit,
+    onShowIntro: () -> Unit,
+    bottomBarClearance: Dp,
     dependencies: UiDependencies = LocalUiDependencies.current,
     viewModel: SettingsViewModel = viewModel { SettingsViewModel.create(dependencies) }
 ) {
@@ -94,17 +100,27 @@ fun SettingsScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        SettingsList(viewModel, appInfo, onChangeLocation)
+        SettingsList(viewModel, appInfo, onChangeLocation, onShowIntro, bottomBarClearance)
+
+        // Above the bar, which sits over the foot of this screen.
         SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = bottomBarClearance)
         )
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChangeLocation: () -> Unit) {
+private fun SettingsList(
+    viewModel: SettingsViewModel,
+    appInfo: AppInfo,
+    onChangeLocation: () -> Unit,
+    onShowIntro: () -> Unit,
+    bottomBarClearance: Dp
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     LazyColumn(
@@ -113,8 +129,9 @@ private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChang
             start = SCREEN_EDGE_PADDING,
             top = SCREEN_EDGE_PADDING,
             end = SCREEN_EDGE_PADDING,
-            // The last item, the forecast's age or the app's details, stays clear of the FAB.
-            bottom = FAB_CLEARANCE
+            // The last item, the forecast's age or the app's details, stays clear of the FAB
+            // and of the bar it sits on.
+            bottom = FAB_CLEARANCE + bottomBarClearance
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -148,7 +165,8 @@ private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChang
         item {
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 Text(
-                    "We warn you when pressure is forecast to drop by this amount within 24 hours.",
+                    // "Changes", not "drops": rises are alerted on too.
+                    "Receive alerts when pressure changes by this amount within 24 hours.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = SECONDARY_ALPHA)
                 )
@@ -179,14 +197,6 @@ private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChang
                         }
                     }
                 }
-                // Reserve both lines: the longest description wraps, and letting the block
-                // shrink to one line would make the divider below jump as levels change.
-                Text(
-                    state.alertSensitivity.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = MUTED_ALPHA),
-                    minLines = 2
-                )
             }
         }
 
@@ -218,8 +228,9 @@ private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChang
             val openNotificationSettings = rememberOpenNotificationSettings()
 
             SettingsRow(
-                title = "Pressure drop alerts",
-                subtitle = "Push when a drop crosses your threshold",
+                // "Change", not "drop": rises are alerted on too.
+                title = "Pressure change alerts",
+                subtitle = "Notify when a change crosses your threshold",
                 trailing = {
                     Switch(
                         // Delivery, not intent: never claims alerts are on while the system is
@@ -234,7 +245,7 @@ private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChang
                             }
                         },
                         modifier = Modifier.semantics {
-                            contentDescription = "Pressure drop alerts toggle"
+                            contentDescription = "Pressure change alerts toggle"
                         }
                     )
                 }
@@ -252,23 +263,28 @@ private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChang
         }
 
         item { HorizontalDivider() }
-        item {
-            SettingsRow(
-                title = "Weather source",
-                subtitle = "Open-Meteo",
-                trailing = null
-            )
-        }
 
-        // Google Play requires the policy to be reachable from inside the app.
+        // Two links share a line: the intro again, for anyone who skipped it, and the privacy
+        // policy, which Google Play requires to be reachable from inside the app.
         item {
             val uriHandler = LocalUriHandler.current
-            SettingsRow(
-                title = "Privacy policy",
-                subtitle = "What the app sends, and to whom",
-                trailing = null,
-                onClick = { uriHandler.openUri(PRIVACY_POLICY_URL) }
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(ITEM_SPACING)) {
+                // Each centered in its half, so the pair reads as two buttons, not a ragged list.
+                SettingsRow(
+                    title = "How it works",
+                    trailing = null,
+                    onClick = onShowIntro,
+                    textAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.weight(1f)
+                )
+                SettingsRow(
+                    title = "Privacy policy",
+                    trailing = null,
+                    onClick = { uriHandler.openUri(PRIVACY_POLICY_URL) },
+                    textAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         if (appInfo.buildType == BuildType.DEBUG) {
@@ -320,7 +336,8 @@ private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChang
 
         item {
             Text(
-                "${appInfo.name} · v${appInfo.version}",
+                // The data's source credited beside the version, in one quiet line.
+                "Weather source: $WEATHER_SOURCE · v${appInfo.version}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = FAINT_ALPHA),
                 modifier = Modifier.padding(top = 16.dp)
@@ -328,6 +345,9 @@ private fun SettingsList(viewModel: SettingsViewModel, appInfo: AppInfo, onChang
         }
     }
 }
+
+/** Where the forecast comes from, credited at the foot of the page. */
+private const val WEATHER_SOURCE = "Open-Meteo"
 
 /** The published copy of docs/privacy.html. */
 private const val PRIVACY_POLICY_URL = "https://migrainewatch.radami.fyi/privacy"
@@ -349,12 +369,16 @@ private fun SettingsSectionHeading(title: String) {
 @Composable
 private fun SettingsRow(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     trailing: (@Composable () -> Unit)?,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    textAlignment: Alignment.Horizontal = Alignment.Start,
+    modifier: Modifier = Modifier
 ) {
-    val modifier = if (onClick != null) {
-        Modifier.semantics { contentDescription = "$title: $subtitle" }
+    val rowSemantics = if (onClick != null) {
+        // Read as one: the title, then the subtitle if there is one.
+        val description = subtitle?.let { "$title: $it" } ?: title
+        Modifier.semantics { contentDescription = description }
     } else {
         Modifier
     }
@@ -362,22 +386,24 @@ private fun SettingsRow(
     Surface(
         onClick = onClick ?: {},
         enabled = onClick != null,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = modifier
+            modifier = rowSemantics
                 .fillMaxWidth()
                 .padding(vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = textAlignment) {
                 Text(title, style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = SECONDARY_ALPHA)
-                )
+                subtitle?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = SECONDARY_ALPHA)
+                    )
+                }
             }
             trailing?.invoke()
         }
@@ -391,13 +417,6 @@ private val AlertSensitivity.label: String
         AlertSensitivity.HIGH -> "High"
         AlertSensitivity.MEDIUM -> "Medium"
         AlertSensitivity.LOW -> "Low"
-    }
-
-private val AlertSensitivity.description: String
-    get() = when (this) {
-        AlertSensitivity.HIGH -> "Warns on smaller drops. Expect more alerts, some of them minor."
-        AlertSensitivity.MEDIUM -> "Balanced. Most weather-sensitive people react around this level."
-        AlertSensitivity.LOW -> "Only large drops. Fewer alerts, but a milder event may pass unflagged."
     }
 
 /**

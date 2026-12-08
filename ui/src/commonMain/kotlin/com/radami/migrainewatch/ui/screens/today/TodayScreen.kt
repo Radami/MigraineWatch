@@ -1,5 +1,6 @@
 package com.radami.migrainewatch.ui.screens.today
 
+import androidx.compose.ui.unit.Dp
 import com.radami.migrainewatch.ui.components.ForecastUpdatedLine
 import com.radami.migrainewatch.ui.components.LocationHeader
 import com.radami.migrainewatch.ui.components.LocationStatusDisplay
@@ -104,10 +105,15 @@ import kotlinx.datetime.todayIn
 import kotlin.time.Clock
 import kotlin.time.Instant
 
+/**
+ * @param bottomBarClearance how far the bottom bar reaches over the foot of this tab; the list
+ *   leaves that much room under its last item.
+ */
 @Composable
 fun TodayScreen(
     onViewPressure: () -> Unit,
     onChangeLocation: () -> Unit,
+    bottomBarClearance: Dp,
     dependencies: UiDependencies = LocalUiDependencies.current,
     viewModel: TodayViewModel = viewModel { TodayViewModel.create(dependencies) }
 ) {
@@ -119,8 +125,9 @@ fun TodayScreen(
             start = SCREEN_EDGE_PADDING,
             top = SCREEN_EDGE_PADDING,
             end = SCREEN_EDGE_PADDING,
-            // The last item, the forecast's age or the app's details, stays clear of the FAB.
-            bottom = FAB_CLEARANCE
+            // The last item, the forecast's age or the app's details, stays clear of the FAB
+            // and of the bar it sits on.
+            bottom = FAB_CLEARANCE + bottomBarClearance
         ),
         verticalArrangement = Arrangement.spacedBy(ITEM_SPACING)
     ) {

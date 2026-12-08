@@ -24,7 +24,7 @@ import androidx.navigation.compose.composable
 private const val TAB_CROSSFADE_MILLIS = 700
 
 /** The routes the bottom bar switches between. */
-private val TAB_ROUTES: Set<String> = bottomNavItems.mapTo(mutableSetOf()) { it.screen.route }
+internal val TAB_ROUTES: Set<String> = bottomNavItems.mapTo(mutableSetOf()) { it.screen.route }
 
 private typealias Transitions = AnimatedContentTransitionScope<NavBackStackEntry>
 

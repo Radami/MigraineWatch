@@ -21,6 +21,7 @@ final class LocationFollowingUITests: XCTestCase {
 
     /// Labels in the app's own screens.
     private enum AppText {
+        static let skipIntro = "Skip"
         static let allowLocation = "Allow location"
         static let disclosureTitle = "Keep warnings right when you travel"
         static let continueButton = "Continue"
@@ -116,9 +117,11 @@ final class LocationFollowingUITests: XCTestCase {
 
     // MARK: - Steps
 
-    /// Onboarding with "Allow location", through every alert, to the explanation of why
+    /// Past the intro, then onboarding with "Allow location", through every alert, to the explanation of why
     /// background access helps, answered with [upgrade] in iOS's upgrade alert.
     private func onboardWithLocation(upgrade: String) {
+        // A fresh start opens on the intro, which the location step follows.
+        tap(element(containing: AppText.skipIntro))
         tap(element(containing: AppText.allowLocation))
         answerSystemAlert(SystemButton.allowWhileUsing)
 

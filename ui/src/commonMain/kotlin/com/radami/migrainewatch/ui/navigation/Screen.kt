@@ -8,6 +8,12 @@ import androidx.compose.material.icons.filled.TrendingDown
 import androidx.compose.ui.graphics.vector.ImageVector
 
 sealed class Screen(val route: String) {
+    /** Three pages on how the app works, shown once, before the first location is set. */
+    data object Intro : Screen("intro")
+
+    /** The same three pages, opened again from Settings. */
+    data object HowItWorks : Screen("how_it_works")
+
     data object Onboarding : Screen("onboarding")
     data object Today : Screen("today")
     data object Pressure : Screen("pressure")

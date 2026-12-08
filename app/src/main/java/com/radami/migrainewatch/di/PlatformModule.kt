@@ -1,8 +1,6 @@
 package com.radami.migrainewatch.di
 
-import android.content.Context
 import com.radami.migrainewatch.BuildConfig
-import com.radami.migrainewatch.R
 import com.radami.migrainewatch.notifications.AndroidAlertDebugTools
 import com.radami.migrainewatch.notifications.AndroidNotificationPermissions
 import com.radami.migrainewatch.ui.AppInfo
@@ -14,7 +12,6 @@ import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 
 /** The Android side of what the shared screens ask of the platform. */
@@ -33,10 +30,9 @@ abstract class PlatformModule {
 
     companion object {
 
-        /** The name, version and build type this APK was built with. */
+        /** The version and build type this APK was built with. */
         @Provides
-        fun provideAppInfo(@ApplicationContext context: Context): AppInfo = AppInfo(
-            name = context.getString(R.string.app_name),
+        fun provideAppInfo(): AppInfo = AppInfo(
             version = BuildConfig.VERSION_NAME,
             buildType = if (BuildConfig.DEBUG) BuildType.DEBUG else BuildType.RELEASE
         )
