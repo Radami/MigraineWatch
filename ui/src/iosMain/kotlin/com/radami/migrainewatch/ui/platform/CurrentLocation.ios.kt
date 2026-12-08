@@ -1,10 +1,10 @@
 package com.radami.migrainewatch.ui.platform
 
-import com.radami.migrainewatch.data.location.DevicePosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import com.radami.migrainewatch.data.location.DevicePosition
 import com.radami.migrainewatch.logging.Logger
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents

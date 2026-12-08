@@ -1,9 +1,9 @@
 package com.radami.migrainewatch.ui
 
-import com.radami.migrainewatch.data.location.PlaceNamer
-import com.radami.migrainewatch.data.location.LocationUpkeep
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
+import com.radami.migrainewatch.data.location.LocationUpkeep
+import com.radami.migrainewatch.data.location.PlaceNamer
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.data.remote.GeocodingApi
 import com.radami.migrainewatch.data.repository.PressureRepository

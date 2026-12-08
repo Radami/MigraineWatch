@@ -1,7 +1,7 @@
 package com.radami.migrainewatch.ui.platform
 
-import com.radami.migrainewatch.data.location.DevicePosition
 import androidx.compose.runtime.Composable
+import com.radami.migrainewatch.data.location.DevicePosition
 
 /**
  * Remembers an action that asks for the location permission when the app doesn't have it yet,

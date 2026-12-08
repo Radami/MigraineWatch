@@ -82,16 +82,17 @@ interface PressureReadingDao {
     /**
      * Deletes every place other than the current one whose newest fetch is older than [cutoff].
      * A place is fetched hourly while it's current, so its newest fetch is when the user left it.
+     * Each place's newest fetch is found in one grouped pass, rather than once per row.
      */
     @Query(
         """
         DELETE FROM pressure_readings
-        WHERE NOT ($AT_PLACE)
-          AND (
-            SELECT MAX(newest.fetchedDateTime) FROM pressure_readings AS newest
-            WHERE newest.latitude = pressure_readings.latitude
-              AND newest.longitude = pressure_readings.longitude
-          ) < :cutoff
+        WHERE (latitude, longitude) IN (
+            SELECT latitude, longitude FROM pressure_readings
+            WHERE NOT ($AT_PLACE)
+            GROUP BY latitude, longitude
+            HAVING MAX(fetchedDateTime) < :cutoff
+        )
         """
     )
     suspend fun deletePlacesLeftBefore(latitude: Double, longitude: Double, cutoff: Instant)
