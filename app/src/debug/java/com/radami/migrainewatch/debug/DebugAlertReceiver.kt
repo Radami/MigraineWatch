@@ -3,9 +3,9 @@ package com.radami.migrainewatch.debug
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 import androidx.work.WorkManager
 import com.radami.migrainewatch.data.remote.mock.MockDataInterceptor
+import com.radami.migrainewatch.logging.Logger
 import com.radami.migrainewatch.workers.PressureFetchWorker
 
 /**
@@ -31,16 +31,16 @@ class DebugAlertReceiver : BroadcastReceiver() {
         intent.getStringExtra(EXTRA_SCENARIO)?.let { name ->
             val scenario = runCatching { MockDataInterceptor.Scenario.valueOf(name.uppercase()) }
                 .getOrElse {
-                    Log.w(TAG, "Unknown scenario '$name'; keeping ${MockDataInterceptor.currentScenario}")
+                    Logger.w(TAG, "Unknown scenario '$name'; keeping ${MockDataInterceptor.currentScenario}")
                     return@let
                 }
             MockDataInterceptor.currentScenario = scenario
-            Log.i(TAG, "Mock scenario set to $scenario")
+            Logger.d(TAG, "Mock scenario set to $scenario")
         }
 
         // Fetching through WorkManager reuses the production path end to end: refresh, then
         // reconcile the pending warnings.
-        Log.i(TAG, "Running a pressure fetch and alert reconcile")
+        Logger.d(TAG, "Running a pressure fetch and alert reconcile")
         PressureFetchWorker.runNow(WorkManager.getInstance(context))
     }
 }
