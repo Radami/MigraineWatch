@@ -5,6 +5,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.radami.migrainewatch.data.local.AppDatabase
 import com.radami.migrainewatch.data.local.buildAppDatabase
 import com.radami.migrainewatch.data.model.NotifiedAlert
+import com.radami.migrainewatch.data.model.ReadingPlace
 import com.radami.migrainewatch.domain.PressureDirection
 import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
@@ -20,6 +21,8 @@ class NotifiedAlertDaoTest {
     private companion object {
         val NOW: Instant = Instant.parse("2026-08-23T12:00:00Z")
         val HOUR_START: Instant = Instant.parse("2026-08-25T00:00:00Z")
+        val BERLIN = ReadingPlace(latitude = 52.52, longitude = 13.41)
+        val ZURICH = ReadingPlace(latitude = 47.37, longitude = 8.54)
     }
 
     private val database: AppDatabase =
@@ -31,7 +34,14 @@ class NotifiedAlertDaoTest {
         database.close()
     }
 
-    private fun row(start: Instant, direction: PressureDirection, notifiedAt: Instant) = NotifiedAlert(
+    private fun row(
+        start: Instant,
+        direction: PressureDirection,
+        notifiedAt: Instant,
+        place: ReadingPlace = BERLIN
+    ) = NotifiedAlert(
+        latitude = place.latitude,
+        longitude = place.longitude,
         startDateTime = start,
         endDateTime = start + 10.hours,
         direction = direction.wireName,
@@ -58,6 +68,27 @@ class NotifiedAlertDaoTest {
             setOf(alreadyDue, otherDirection, nextHour),
             dao.getNotifiedSince(Instant.fromEpochSeconds(0)).toSet()
         )
+    }
+
+    /** A row queued ahead is no history yet, so it goes wherever it was queued for. */
+    @Test
+    fun rowsQueuedAheadAreForgottenWhateverTheirPlace() = runBlocking {
+        dao.insert(row(HOUR_START, PressureDirection.DROP, notifiedAt = NOW + 12.hours, place = ZURICH))
+
+        dao.deleteQueuedAhead(PressureDirection.DROP.wireName, HOUR_START, HOUR_START + 1.hours, NOW)
+
+        assertEquals(emptyList(), dao.getNotifiedSince(Instant.fromEpochSeconds(0)))
+    }
+
+    /** The place is part of the key: telling Zurich about an event must not erase Berlin's record. */
+    @Test
+    fun theSameEventToldAtTwoPlacesKeepsBothRows() = runBlocking {
+        val berlin = row(HOUR_START, PressureDirection.DROP, notifiedAt = NOW - 2.hours, place = BERLIN)
+        val zurich = row(HOUR_START, PressureDirection.DROP, notifiedAt = NOW - 1.hours, place = ZURICH)
+        dao.insert(berlin)
+        dao.insert(zurich)
+
+        assertEquals(setOf(berlin, zurich), dao.getNotifiedSince(Instant.fromEpochSeconds(0)).toSet())
     }
 
     @Test

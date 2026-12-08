@@ -76,6 +76,8 @@ class StoredFormatTest {
     )
 
     private val alert = NotifiedAlert(
+        latitude = PLACE.latitude,
+        longitude = PLACE.longitude,
         startDateTime = Instant.fromEpochMilliseconds(ALERT_START_MILLIS),
         endDateTime = Instant.fromEpochMilliseconds(ALERT_END_MILLIS),
         direction = "drop",
@@ -182,6 +184,8 @@ class StoredFormatTest {
 
         assertEquals(
             mapOf(
+                "latitude" to PLACE.latitude,
+                "longitude" to PLACE.longitude,
                 "startDateTime" to ALERT_START_MILLIS,
                 "endDateTime" to ALERT_END_MILLIS,
                 "direction" to "drop",
@@ -242,6 +246,8 @@ class StoredFormatTest {
         createSchema()
         withRawDatabase { db ->
             db.insertOrThrow("notified_alerts", null, ContentValues().apply {
+                put("latitude", PLACE.latitude)
+                put("longitude", PLACE.longitude)
                 put("startDateTime", ALERT_START_MILLIS)
                 put("endDateTime", ALERT_END_MILLIS)
                 put("direction", "drop")

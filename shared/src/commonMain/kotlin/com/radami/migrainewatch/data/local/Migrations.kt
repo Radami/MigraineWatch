@@ -24,13 +24,52 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
 }
 
 /**
- * Gives every reading the place it was fetched for, so a location change no longer has to delete
- * them. The place joins the primary key, which SQLite can't change in place: the table is
- * rebuilt, and existing rows are copied over as [ReadingPlace.Unassigned]. The repository claims
- * them for the saved location on first start; a migration can't read the settings.
+ * Gives every reading the place it was fetched for, and every sent warning the place the user
+ * was told at, so neither has to be deleted when the location changes. The place joins each
+ * primary key, which SQLite can't change in place: both tables are rebuilt, and existing rows
+ * are copied over as [ReadingPlace.Unassigned], since a migration can't read the settings.
+ *
+ * The repository claims unassigned readings for the saved location on first start. Unassigned
+ * warnings count wherever the user is, as every warning did before; they age out within days.
  */
 val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(connection: SQLiteConnection) {
+        migrateReadings(connection)
+        migrateWarnings(connection)
+    }
+
+    private fun migrateWarnings(connection: SQLiteConnection) {
+        // Must match the schema Room exports for NotifiedAlert, column order included.
+        connection.execSQL(
+            """
+            CREATE TABLE `notified_alerts_new` (
+                `latitude` REAL NOT NULL,
+                `longitude` REAL NOT NULL,
+                `startDateTime` INTEGER NOT NULL,
+                `endDateTime` INTEGER NOT NULL DEFAULT 0,
+                `direction` TEXT NOT NULL,
+                `thresholdHpa` REAL NOT NULL,
+                `notifiedDateTime` INTEGER NOT NULL,
+                PRIMARY KEY(`latitude`, `longitude`, `startDateTime`, `direction`)
+            )
+            """.trimIndent()
+        )
+
+        // (0, 0) is ReadingPlace.Unassigned.
+        connection.execSQL(
+            """
+            INSERT INTO `notified_alerts_new`
+                (latitude, longitude, startDateTime, endDateTime, direction, thresholdHpa, notifiedDateTime)
+            SELECT 0, 0, startDateTime, endDateTime, direction, thresholdHpa, notifiedDateTime
+            FROM `notified_alerts`
+            """.trimIndent()
+        )
+
+        connection.execSQL("DROP TABLE `notified_alerts`")
+        connection.execSQL("ALTER TABLE `notified_alerts_new` RENAME TO `notified_alerts`")
+    }
+
+    private fun migrateReadings(connection: SQLiteConnection) {
         // Must match the schema Room exports for PressureReadingRow, column order included.
         connection.execSQL(
             """

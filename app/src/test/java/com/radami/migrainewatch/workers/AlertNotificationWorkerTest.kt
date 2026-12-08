@@ -8,6 +8,7 @@ import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
 import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
 import com.radami.migrainewatch.data.model.NotifiedAlert
+import com.radami.migrainewatch.data.model.ReadingPlace
 import com.radami.migrainewatch.data.preferences.AppSettings
 import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.data.preferences.UserPreferences
@@ -50,6 +51,10 @@ class AlertNotificationWorkerTest {
         const val THRESHOLD_HPA = 6f
         val LOCATION_ZONE: ZoneId = ZoneId.of("Asia/Kathmandu")
         val NOTIFICATION_LOOKBACK: Duration = 7.days
+
+        /** Where the user is, in [LOCATION_ZONE]; and somewhere with other weather. */
+        val KATHMANDU = ReadingPlace(latitude = 27.7172, longitude = 85.324)
+        val BERLIN = ReadingPlace(latitude = 52.52, longitude = 13.41)
     }
 
     private val alertUseCase = mockk<PressureAlertUseCase>()
@@ -80,7 +85,7 @@ class AlertNotificationWorkerTest {
     fun setup() {
         val settings = AppSettings(
             alertThresholdHpa = THRESHOLD_HPA,
-            location = LocationData(timezone = LOCATION_ZONE.id)
+            location = LocationData(lat = KATHMANDU.latitude, lon = KATHMANDU.longitude, timezone = LOCATION_ZONE.id)
         )
         every { userPreferences.settings } returns flowOf(settings)
         coEvery { notifiedAlertDao.getNotifiedSince(any()) } returns emptyList()
@@ -125,7 +130,7 @@ class AlertNotificationWorkerTest {
     }
 
     @Test
-    fun `a sent warning is recorded with its event's window`() {
+    fun `a sent warning is recorded with its event's window and where the user was told`() {
         val recorded = slot<NotifiedAlert>()
         coEvery { notifiedAlertDao.insert(capture(recorded)) } returns Unit
 
@@ -136,6 +141,7 @@ class AlertNotificationWorkerTest {
         assertEquals(ahead.end, recorded.captured.endDateTime)
         assertEquals(PressureDirection.DROP.wireName, recorded.captured.direction)
         assertEquals(THRESHOLD_HPA, recorded.captured.thresholdHpa, 0f)
+        assertEquals(KATHMANDU, ReadingPlace(recorded.captured.latitude, recorded.captured.longitude))
 
         val notifiedAt = recorded.captured.notifiedDateTime
         assertTrue(notifiedAt >= startedAt && notifiedAt <= finishedAt)
@@ -156,19 +162,31 @@ class AlertNotificationWorkerTest {
 
     @Test
     fun `an event already warned about is not posted again`() {
-        val delivered = NotifiedAlert(
-            startDateTime = ahead.start,
-            endDateTime = ahead.end,
-            direction = PressureDirection.DROP.wireName,
-            thresholdHpa = THRESHOLD_HPA,
-            notifiedDateTime = startedAt - 1.hours
-        )
-        coEvery { notifiedAlertDao.getNotifiedSince(any()) } returns listOf(delivered)
+        coEvery { notifiedAlertDao.getNotifiedSince(any()) } returns listOf(deliveredAt(KATHMANDU))
 
         assertEquals(ListenableWorker.Result.success(), runWorker(ahead))
         verify(exactly = 0) { notifier.notify(any(), any(), any(), any()) }
         coVerify(exactly = 0) { notifiedAlertDao.insert(any()) }
     }
+
+    @Test
+    fun `an event warned about at a place with other weather is posted here`() {
+        coEvery { notifiedAlertDao.getNotifiedSince(any()) } returns listOf(deliveredAt(BERLIN))
+
+        assertEquals(ListenableWorker.Result.success(), runWorker(ahead))
+        verify(exactly = 1) { notifier.notify(any(), any(), any(), any()) }
+    }
+
+    /** A warning for [ahead], sent an hour before the test started, told at [place]. */
+    private fun deliveredAt(place: ReadingPlace) = NotifiedAlert(
+        latitude = place.latitude,
+        longitude = place.longitude,
+        startDateTime = ahead.start,
+        endDateTime = ahead.end,
+        direction = PressureDirection.DROP.wireName,
+        thresholdHpa = THRESHOLD_HPA,
+        notifiedDateTime = startedAt - 1.hours
+    )
 
     @Test
     fun `an event no longer forecast is not posted`() {

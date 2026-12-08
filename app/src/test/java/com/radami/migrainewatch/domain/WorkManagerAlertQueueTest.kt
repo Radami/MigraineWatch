@@ -9,6 +9,7 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
 import com.radami.migrainewatch.data.model.NotifiedAlert
+import com.radami.migrainewatch.data.model.ReadingPlace
 import com.radami.migrainewatch.data.preferences.AppSettings
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import io.mockk.coEvery
@@ -125,7 +126,10 @@ class WorkManagerAlertQueueTest {
 
     @Test
     fun `an event already warned about is not queued again`() {
+        // Recorded without a place, so it counts wherever the settings put the user.
         val delivered = NotifiedAlert(
+            latitude = ReadingPlace.Unassigned.latitude,
+            longitude = ReadingPlace.Unassigned.longitude,
             startDateTime = EVENT_START,
             endDateTime = EVENT_END,
             direction = PressureDirection.DROP.wireName,
