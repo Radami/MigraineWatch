@@ -178,16 +178,21 @@ class PressureRepository(
     suspend fun refresh(): RefreshState {
         claimed.await()
 
-        // Null when the store can't be read; the fetch then reports Failed, as any failure.
-        val location = catchingFailures { prefs.settings.first().location }
+        // Null when the store can't be read, whether it threw or stood in defaults for it; the
+        // fetch then reports Failed, as any failure.
+        val location = catchingFailures { prefs.settings.first() }
             .onFailure { Logger.e(TAG, "Could not read the stored location", it) }
             .getOrNull()
+            ?.takeIf { it.origin == SettingsOrigin.STORED }
+            ?.location
 
         val running = refreshMutex.withLock {
             // A fetch for another place is superseded. Its writes are harmless, since they
             // land under its own place, but its outcome must not be published over this one's.
+            // An unreadable location supersedes nothing: the fetch running is still for the
+            // last place known.
             val current = inFlight
-            if (current != null && current.place != location?.place()) {
+            if (current != null && location != null && current.place != location.place()) {
                 current.result.cancelAndJoin()
                 inFlight = null
             }

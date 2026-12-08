@@ -30,6 +30,9 @@ class DeviceControl(private val context: Context) {
         const val ACCURACY_METERS = 100f
 
         const val PROVIDER = "test"
+
+        /** The flag a "Don't ask again" leaves on a permission. */
+        const val USER_FIXED = "user-fixed"
     }
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -45,6 +48,17 @@ class DeviceControl(private val context: Context) {
     }
 
     fun grantNotifications() = grant(Manifest.permission.POST_NOTIFICATIONS)
+
+    /**
+     * Background location as after "Don't ask again": the system refuses a request without
+     * showing anything. Changes a flag only, so unlike a revoke it keeps the app running.
+     */
+    fun refuseBackgroundLocationForGood() =
+        shell("pm set-permission-flags $packageName ${Manifest.permission.ACCESS_BACKGROUND_LOCATION} $USER_FIXED")
+
+    /** Undoes [refuseBackgroundLocationForGood], so the system asks again. */
+    fun allowAskingForBackgroundLocation() =
+        shell("pm clear-permission-flags $packageName ${Manifest.permission.ACCESS_BACKGROUND_LOCATION} $USER_FIXED")
 
     /**
      * Whether "Allow all the time" is already granted. Reinstalling keeps permissions, so a

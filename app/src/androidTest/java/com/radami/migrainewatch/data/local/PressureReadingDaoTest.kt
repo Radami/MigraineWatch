@@ -160,6 +160,27 @@ class PressureReadingDaoTest {
     }
 
     /**
+     * A claim skipped once, while settings couldn't be read, leaves the saved place fetched
+     * since with rows for the same hours. Its own fresher row wins; the old one is left
+     * unassigned, and the pruning of places left long ago removes it in time.
+     */
+    @Test
+    fun claimUnassignedKeepsThePlacesOwnRowForAnHourBothHave() = runBlocking {
+        val noonUtc = Instant.parse("2026-09-06T10:00:00Z")
+        val legacy = PressureReading(noonUtc, 1013f, 1000f, noonUtc)
+        val fetchedSince = PressureReading(noonUtc, 1009f, 996f, noonUtc + 1.days)
+        dao.insertHistorical(ReadingPlace.Unassigned, listOf(legacy))
+        dao.insertHistorical(BERLIN, listOf(fetchedSince))
+
+        dao.claimUnassigned(BERLIN.latitude, BERLIN.longitude)
+
+        assertEquals(
+            setOf(legacy.toRow(ReadingPlace.Unassigned), fetchedSince.toRow(BERLIN)),
+            dao.getAllRows().toSet()
+        )
+    }
+
+    /**
      * A place whose newest fetch is older than the cutoff is deleted, whole. One fetched more
      * recently stays, and so does the current place, however old its rows.
      */

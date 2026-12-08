@@ -52,12 +52,17 @@ private fun AppContent(
     // Nothing to draw until the settings load: guessing would flash the wrong first screen.
     val complete = onboardingComplete ?: return
 
+    // Remembered here, not in the prompt: the prompt leaves as soon as it's answered, while the
+    // system's own request is still open. Android delivers its answer, and iOS keeps its prompt
+    // up, only while the request that started it is still around.
+    val requestAccess = rememberUpkeepingLocationAccessRequest(dependencies.locationUpkeep)
+
     val backgroundLocationAsk by viewModel.backgroundLocationAsk.collectAsStateWithLifecycle()
     backgroundLocationAsk?.let { placeName ->
         BackgroundLocationPrompt(
             placeName = placeName,
             onAnswered = viewModel::onBackgroundLocationAnswered,
-            locationUpkeep = dependencies.locationUpkeep
+            requestAccess = requestAccess
         )
     }
 
@@ -72,13 +77,14 @@ private fun AppContent(
 }
 
 /**
- * The one-time question for background location, put before the system's own prompt. Either
- * answer is recorded; "Continue" then asks the system, and the permission is read again after.
+ * The system's request for location, then upkeep once control comes back, so the app follows
+ * the device as soon as it may.
  */
 @Composable
-private fun BackgroundLocationPrompt(placeName: String, onAnswered: () -> Unit, locationUpkeep: LocationUpkeep) {
+private fun rememberUpkeepingLocationAccessRequest(locationUpkeep: LocationUpkeep): (LocationAccessAsk) -> Unit {
     val scope = rememberCoroutineScope()
-    val requestAccess = rememberLocationAccessRequest(
+
+    return rememberLocationAccessRequest(
         onFinished = {
             scope.launch {
                 catchingFailures { locationUpkeep.run(LocationUpkeepTrigger.AppOpened) }
@@ -86,7 +92,18 @@ private fun BackgroundLocationPrompt(placeName: String, onAnswered: () -> Unit, 
             }
         }
     )
+}
 
+/**
+ * The one-time question for background location, put before the system's own prompt. Either
+ * answer is recorded; "Continue" then asks the system through [requestAccess].
+ */
+@Composable
+private fun BackgroundLocationPrompt(
+    placeName: String,
+    onAnswered: () -> Unit,
+    requestAccess: (LocationAccessAsk) -> Unit
+) {
     LocationAccessDialog(
         tracking = LocationTracking.WhileOpen,
         placeName = placeName,

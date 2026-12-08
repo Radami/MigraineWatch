@@ -84,6 +84,9 @@ class LocationFollowingTest {
         /** The system's own label for the option; tests run on English emulators. */
         const val ALLOW_ALL_THE_TIME = "Allow all the time"
 
+        /** The package of Android's Settings app, where the app's own page opens. */
+        const val SETTINGS_PACKAGE = "com.android.settings"
+
         const val DISCLOSURE_TITLE = "Keep warnings right when you travel"
         const val CONTINUE = "Continue"
     }
@@ -131,10 +134,11 @@ class LocationFollowingTest {
         scenario?.close()
         follower.stop()
         deviceControl.stopFakingPosition()
+        deviceControl.allowAskingForBackgroundLocation()
     }
 
-    /** A user who chose their location, onboarded, and already answered the question. */
-    private fun seedFollowing(position: DevicePosition) = runBlocking {
+    /** A user who chose their location and onboarded; [question] says if they were asked yet. */
+    private fun seedFollowing(position: DevicePosition, question: BackgroundQuestion = BackgroundQuestion.Answered) = runBlocking {
         userPreferences.saveLocation(
             LocationData(
                 source = LocationSource.GPS,
@@ -146,8 +150,11 @@ class LocationFollowingTest {
         )
         userPreferences.setOnboardingComplete(true)
         userPreferences.setNotificationPermissionRequested(true)
-        userPreferences.setBackgroundLocationAsked()
+        if (question == BackgroundQuestion.Answered) userPreferences.setBackgroundLocationAsked()
     }
+
+    /** Whether the app already asked for background location, with its own explanation. */
+    private enum class BackgroundQuestion { Answered, NotYet }
 
     /** Stops with the fix spelled out, rather than timing out on a screen that never comes. */
     private fun requireNoBackgroundLocation() {
@@ -210,6 +217,27 @@ class LocationFollowingTest {
 
         // Nothing was changed there, so the card stays.
         awaitNode(hasText("only updates when you open the app", substring = true))
+    }
+
+    /**
+     * The system won't ask for background location again. "Continue" on the question the app
+     * puts on open then leads to the app's page in Settings, the only way left. The question
+     * closes before the system answers, so this checks the answer still arrives.
+     */
+    @Test
+    fun aa_theQuestionOnOpenLeadsToSettingsWhenTheSystemWontAsk() {
+        requireNoBackgroundLocation()
+        seedFollowing(BERLIN, BackgroundQuestion.NotYet)
+        deviceControl.grantForegroundLocation()
+        deviceControl.refuseBackgroundLocationForGood()
+        launchApp()
+
+        awaitNode(hasText(DISCLOSURE_TITLE))
+        composeTestRule.onNodeWithText(CONTINUE).performClick()
+
+        val settingsOpened = device.wait(Until.hasObject(By.pkg(SETTINGS_PACKAGE)), SYSTEM_UI_TIMEOUT_MILLIS)
+        assertTrue("The app's page in Settings did not open", settingsOpened)
+        device.pressBack()
     }
 
     /**

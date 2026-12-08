@@ -526,6 +526,39 @@ class PressureRepositoryTest {
         coVerify(exactly = 0) { forecastApi.getForecast(any(), any(), timezone = any()) }
     }
 
+    /** Defaults standing in for an unreadable store aren't "no location": the app failed. */
+    @Test
+    fun `refresh while settings can't be read reports a failure`() = runTest {
+        settings.value = FALLBACK_SETTINGS
+
+        assertEquals(RefreshState.Failed, repository.refresh())
+        coVerify(exactly = 0) { forecastApi.getForecast(any(), any(), timezone = any()) }
+    }
+
+    /** Nor are they a move: the fetch running is still for the last place known, so it's joined. */
+    @Test
+    fun `refresh while settings can't be read joins the fetch already running`() = runTest {
+        val releaseFetch = CompletableDeferred<Unit>()
+        coEvery { forecastApi.getForecast(any(), any(), timezone = any()) } coAnswers {
+            releaseFetch.await()
+            response()
+        }
+        stubRecentHistory()
+
+        val first = async { repository.refresh() }
+        advanceUntilIdle()
+
+        settings.value = FALLBACK_SETTINGS
+        val second = async { repository.refresh() }
+        advanceUntilIdle()
+
+        releaseFetch.complete(Unit)
+
+        assertEquals(RefreshState.Updated, first.await())
+        assertEquals(RefreshState.Updated, second.await())
+        coVerify(exactly = 1) { dao.replaceSeries(any(), any(), any(), any()) }
+    }
+
     /**
      * A network failure must come back as a value, not a throw: thrown, it would reach the
      * worker (reported as false success), a ViewModel init (crash), or kill the location
