@@ -1,6 +1,5 @@
 package com.radami.migrainewatch.ui.platform
 
-import com.radami.migrainewatch.data.location.DevicePosition
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -17,6 +16,7 @@ import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.radami.migrainewatch.coroutines.catchingFailures
+import com.radami.migrainewatch.data.location.DevicePosition
 import com.radami.migrainewatch.logging.Logger
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await

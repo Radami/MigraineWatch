@@ -1,14 +1,13 @@
 package com.radami.migrainewatch.ui.screens.onboarding
 
-import kotlin.time.Clock
-import com.radami.migrainewatch.data.preferences.LocationSource
-import com.radami.migrainewatch.data.preferences.CURRENT_LOCATION_NAME
-import com.radami.migrainewatch.data.location.PlaceNamer
-import com.radami.migrainewatch.data.location.DevicePosition
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.radami.migrainewatch.coroutines.catchingFailures
+import com.radami.migrainewatch.data.location.DevicePosition
+import com.radami.migrainewatch.data.location.PlaceNamer
+import com.radami.migrainewatch.data.preferences.CURRENT_LOCATION_NAME
 import com.radami.migrainewatch.data.preferences.LocationData
+import com.radami.migrainewatch.data.preferences.LocationSource
 import com.radami.migrainewatch.data.preferences.UNKNOWN_TIMEZONE
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.data.remote.GeocodingApi
@@ -24,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
 
 data class OnboardingUiState(
     val step: OnboardingStep = OnboardingStep.Rationale,

@@ -2,9 +2,9 @@ package com.radami.migrainewatch.data.location
 
 import com.radami.migrainewatch.data.preferences.LocationData
 import com.radami.migrainewatch.data.preferences.LocationSource
+import kotlinx.coroutines.yield
 import kotlin.time.Clock
 import kotlin.time.Instant
-import kotlinx.coroutines.yield
 
 /** The proposal's running example: set up in Berlin on Saturday, in Zurich by Tuesday. */
 internal object Trip {

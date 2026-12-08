@@ -1,16 +1,5 @@
 package com.radami.migrainewatch
 
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
-import com.radami.migrainewatch.location.IosPlaceNamer
-import com.radami.migrainewatch.location.IosLocationFollower
-import com.radami.migrainewatch.location.IosDeviceLocation
-import com.radami.migrainewatch.data.location.PlaceNamer
-import com.radami.migrainewatch.data.location.LocationUpkeepTrigger
-import com.radami.migrainewatch.data.location.LocationUpkeep
-import com.radami.migrainewatch.data.location.LocationRefresher
-import com.radami.migrainewatch.data.location.LocationCheck
-import com.radami.migrainewatch.data.location.DevicePosition
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -18,6 +7,12 @@ import com.radami.migrainewatch.coroutines.catchingFailures
 import com.radami.migrainewatch.data.local.AppDatabase
 import com.radami.migrainewatch.data.local.DATABASE_NAME
 import com.radami.migrainewatch.data.local.buildAppDatabase
+import com.radami.migrainewatch.data.location.DevicePosition
+import com.radami.migrainewatch.data.location.LocationCheck
+import com.radami.migrainewatch.data.location.LocationRefresher
+import com.radami.migrainewatch.data.location.LocationUpkeep
+import com.radami.migrainewatch.data.location.LocationUpkeepTrigger
+import com.radami.migrainewatch.data.location.PlaceNamer
 import com.radami.migrainewatch.data.preferences.UserPreferences
 import com.radami.migrainewatch.data.remote.GeocodingApi
 import com.radami.migrainewatch.data.remote.KtorGeocodingApi
@@ -30,6 +25,9 @@ import com.radami.migrainewatch.data.repository.SymptomRepository
 import com.radami.migrainewatch.domain.AlertReconcileMonitor
 import com.radami.migrainewatch.domain.AlertReconciler
 import com.radami.migrainewatch.domain.PressureAlertUseCase
+import com.radami.migrainewatch.location.IosDeviceLocation
+import com.radami.migrainewatch.location.IosLocationFollower
+import com.radami.migrainewatch.location.IosPlaceNamer
 import com.radami.migrainewatch.logging.Logger
 import com.radami.migrainewatch.notifications.IosNotificationCenter
 import com.radami.migrainewatch.notifications.LocalNotificationAlertQueue
@@ -45,6 +43,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okio.Path.Companion.toPath
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSError
@@ -172,7 +172,7 @@ class IosAppGraph(private val directory: String) {
     }
 
     /**
-     * A background refresh: renews following, tells the user once if it stopped, then fetches.
+     * A background refresh: renews following, then fetches.
      *
      * @return whether the app is now up to date, for the background task to report.
      */
