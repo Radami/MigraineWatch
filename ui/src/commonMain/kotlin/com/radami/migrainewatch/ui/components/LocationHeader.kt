@@ -187,7 +187,8 @@ fun LocationProblemCard(location: LocationData) {
         LocationTracking.Off ->
             "Location is off, so warnings stay for ${location.name}, wherever you go." to TURN_ON
 
-        LocationTracking.WhileOpen, LocationTracking.Following ->
+        // WhileOpen: needsAttention above already ruled out Following.
+        else ->
             "Your location only updates when you open the app. Warnings may be for " +
                 "${location.name} after you travel." to ALLOW
     }

@@ -2,6 +2,7 @@ package com.radami.migrainewatch.ui
 
 import com.radami.migrainewatch.IosAppGraph
 import com.radami.migrainewatch.data.local.dao.NotifiedAlertDao
+import com.radami.migrainewatch.data.location.DeviceLocation
 import com.radami.migrainewatch.data.location.LocationUpkeep
 import com.radami.migrainewatch.data.location.PlaceNamer
 import com.radami.migrainewatch.data.preferences.UserPreferences
@@ -44,6 +45,7 @@ class IosUiDependencies(graph: IosAppGraph) : UiDependencies {
     override val alertDebugTools: AlertDebugTools = IosAlertDebugTools(graph, scope)
     override val appInfo: AppInfo = bundleAppInfo()
     override val locationUpkeep: LocationUpkeep = graph.locationUpkeep
+    override val deviceLocation: DeviceLocation = graph.deviceLocation
     override val placeNamer: PlaceNamer = graph.placeNamer
 }
 

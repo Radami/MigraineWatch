@@ -7,6 +7,7 @@ import com.radami.migrainewatch.coroutines.catchingFailures
 import com.radami.migrainewatch.data.local.AppDatabase
 import com.radami.migrainewatch.data.local.DATABASE_NAME
 import com.radami.migrainewatch.data.local.buildAppDatabase
+import com.radami.migrainewatch.data.location.DeviceLocation
 import com.radami.migrainewatch.data.location.DevicePosition
 import com.radami.migrainewatch.data.location.LocationCheck
 import com.radami.migrainewatch.data.location.LocationRefresher
@@ -131,6 +132,8 @@ class IosAppGraph(private val directory: String) {
         AlertReconcileMonitor(pressureRepository, userPreferences, alertReconciler, scope)
     }
 
+    val deviceLocation: DeviceLocation by lazy { IosDeviceLocation() }
+
     val placeNamer: PlaceNamer by lazy { IosPlaceNamer() }
 
     private val locationRefresher: LocationRefresher by lazy { LocationRefresher(userPreferences, placeNamer) }
@@ -143,7 +146,7 @@ class IosAppGraph(private val directory: String) {
     val locationUpkeep: LocationUpkeep by lazy {
         LocationUpkeep(
             preferences = userPreferences,
-            deviceLocation = IosDeviceLocation(),
+            deviceLocation = deviceLocation,
             follower = locationFollower,
             refresher = locationRefresher
         )
