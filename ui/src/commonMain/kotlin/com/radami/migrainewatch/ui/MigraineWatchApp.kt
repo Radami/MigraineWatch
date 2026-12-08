@@ -66,8 +66,10 @@ private fun AppContent(
         )
     }
 
+    // A first launch opens on the intro. "Change location" goes straight to Onboarding, so
+    // only a user who has never set a place sees it.
     AppNavigation(
-        startDestination = if (complete) Screen.Today.route else Screen.Onboarding.route,
+        startDestination = if (complete) Screen.Today.route else Screen.Intro.route,
         locationZone = locationZone,
         // A tab asked for mid-onboarding would land on a screen with no location to draw, so
         // it waits until there is an app to open.

@@ -252,6 +252,10 @@ class LocationFollowingTest {
         deviceControl.fakePosition(BERLIN)
         launchApp()
 
+        // A fresh install opens on the intro; its own flow is covered by NavigationTest
+        awaitNode(hasText("Skip"))
+        composeTestRule.onNodeWithText("Skip").performClick()
+
         awaitNode(hasText("Allow location"))
         composeTestRule.onNodeWithText("Allow location").performClick()
 
