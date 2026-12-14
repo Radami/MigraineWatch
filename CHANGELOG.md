@@ -18,6 +18,41 @@ for fixes alone, the minor number for anything users would notice.
 
 ## [Unreleased]
 
+### Added
+- "Use my location" now follows you: if you allow location all the time, a move of 10 km or
+  more switches the forecast and warnings to where you are, even while the app is closed.
+- Three short pages introduce the app on first launch, and Settings → How it works shows them
+  again.
+- Settings links to the privacy policy.
+
+### Changed
+- Before asking for location all the time, the app explains why and where your location is
+  sent.
+- When the app can only update your location while it is open, or location is off, Today,
+  Pressure and Settings say so in red, and Settings offers the fix.
+- A place found from your location is named the same way everywhere: its city, or else its
+  district or region, with the country.
+- Pressure history is kept for each place, so returning to a place you used in the last 90
+  days brings its history back.
+- A warning you have already had is not sent again when you travel and come back.
+- Settings lists alert sensitivity first and location second, and talks about pressure
+  "changes" rather than "drops", since rises are warned about too.
+- How old the forecast is now shows at the bottom of Today and Pressure, as "Forecast updated
+  …", and the last location change shows in Settings only.
+
+### Fixed
+- In time zones that are not a whole number of hours from UTC, such as India's or Nepal's, the
+  24- and 48-hour charts placed their points between readings instead of on the hour.
+
+### Internal
+- The iOS app follows the device too, has UI tests of its own, and can be built and run on a
+  Mac over SSH with `scripts/ios-remote.sh`.
+- `DESIGN.md` describes the multiplatform app; all logging goes through `Logger`.
+- Severities are stored by pinned wire names, and readings and sent warnings carry their place
+  (schema v4).
+- Emulator tests cover the intro, location following, the notification shade and the privacy
+  link; Robolectric journeys no longer share preferences.
+
 ## [1.4] — 2026-11-23 · versionCode 5
 
 ### Changed

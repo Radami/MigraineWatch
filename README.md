@@ -43,9 +43,9 @@ Then launch **MigraineWatch** from the launcher, or:
 adb shell am start -n com.radami.migrainewatch/.MainActivity
 ```
 
-On first launch the app asks for a location — either from GPS or by searching for a
-city. After that it opens on the Today screen. A `PressureFetchWorker` refreshes the
-data hourly in the background.
+On first launch the app shows three intro pages, which can be skipped, then asks for a
+location — either the device's own or a city found by search. After that it opens on the
+Today screen. A `PressureFetchWorker` refreshes the data hourly in the background.
 
 ### iOS
 
@@ -141,11 +141,11 @@ see [Shared modules](#shared-modules).
 
 Report: `app/build/reports/tests/testSandboxUnitTest/index.html`
 
-Covers the alert detection logic, the domain types behind the Today and Pressure screens
-(`ChartWindow`, `DayOutlook`, `SymptomFreeStreak`), the `Today`, `Pressure` and `LogEntry`
-ViewModels and the strings the Today screen builds, the repositories and the mock
-interceptor, and five end-to-end user journeys that drive the real Compose UI under
-Robolectric.
+Covers the Android side of the app: the workers and the notifier, the warning queue and its
+reconcile, every screen's ViewModel and the app root's, the repositories, preferences and
+Open-Meteo client, the mock interceptor, and five end-to-end user journeys that drive the real
+Compose UI under Robolectric. The pure rules (alert detection, the outlook, streaks, chart
+windows) live in `shared` and are tested there — see [Shared modules](#shared-modules).
 
 Useful variants:
 
@@ -173,9 +173,10 @@ with `ANDROID_SERIAL=emulator-5556`; without it the task installs on every attac
 
 Report: `app/build/reports/androidTests/connected/sandbox/index.html`
 
-Covers the Room DAO and the schema migrations against a real in-memory database, and
-navigation into the Pressure screen — from the alert banner, from the notification's intent
-and from the bottom bar.
+Covers the readings DAO, the schema migrations and the on-disk formats against a real database;
+navigation, including the intro on first launch and from Settings; a warning in the real
+notification shade; and "use my location" against Android's own permission pages and a faked
+move while the app is closed (`LocationFollowingTest`).
 
 ### Shared modules
 
@@ -388,7 +389,8 @@ shared/   Kotlin Multiplatform, Android and iOS
           notifications/   the iOS warning queue: local notifications scheduled ahead
 ui/       Compose Multiplatform, Android and iOS
           screens/         Today, Pressure, Calendar and Log entry, Settings, Onboarding,
-                           one ViewModel each, built from UiDependencies
+                           one ViewModel each, built from UiDependencies; and the Intro,
+                           which needs none
           navigation/      the bottom bar and routes; MigraineWatchApp is the app root
           theme/ components/   Material 3 theme, the pressure chart and shared pieces
           platform/        what the screens ask of the platform, per platform

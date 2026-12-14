@@ -60,7 +60,7 @@ flowchart TB
     end
 
     subgraph entry["Entry points"]
-        screens["<b>:ui</b> Screens + ViewModels<br/>Today, Pressure, Calendar,<br/>Settings, Onboarding"]
+        screens["<b>:ui</b> Screens + ViewModels<br/>Today, Pressure, Calendar,<br/>Settings, Intro, Onboarding"]
         refresh["<b>app / iosApp</b><br/>Background refresh"]
     end
 
@@ -139,7 +139,8 @@ shared/   KMP library (Android + iOS) — no UI
   logging/        a three-level expect/actual Logger (Logcat / NSLog)
 
 ui/       Compose Multiplatform (Android + iOS)
-  screens/        Today, Pressure, Calendar + Log entry, Settings, Onboarding — one ViewModel each
+  screens/        Today, Pressure, Calendar + Log entry, Settings, Onboarding — one ViewModel each;
+                  Intro, which needs none
   navigation/     routes, bottom bar, MigraineWatchApp root
   components/     the pressure chart, DayMarker, shared widgets
   theme/          Material 3 theme, brand palette
@@ -1525,9 +1526,10 @@ fun MigraineWatchApp(
 )
 ```
 
-It sets up the theme and `LocalUiDependencies`, then shows Onboarding or the tabs.
+It sets up the theme and `LocalUiDependencies`, then shows the intro or the tabs. The start
+screen depends on `onboardingComplete` alone: Intro until a location is saved, Today after.
 
-**Nothing is drawn until the settings load.** Guessing would flash onboarding at a returning
+**Nothing is drawn until the settings load.** Guessing would flash the intro at a returning
 user for a frame.
 
 | Screen | Route | Reached from |
@@ -1537,10 +1539,38 @@ user for a frame.
 | Calendar | `calendar` | Bottom bar |
 | Settings | `settings` | Bottom bar |
 | Log entry | `log_entry/{date}` | The "log symptoms" button; a day in Calendar |
-| Onboarding | `onboarding` | First launch; "change location" |
+| Intro | `intro` | The start screen until onboarded |
+| How it works | `how_it_works` | Settings; the intro's pages again |
+| Onboarding | `onboarding` | After the intro; "change location" |
 
 The "log symptoms" button floats over every bottom-bar tab. It opens the log for today, counted
 in the location's zone.
+
+#### The bottom bar
+
+**The bar and the log button show only while every screen on display is a tab.** A screen
+still fading out counts, so the bar waits for it to finish. Shown any sooner, the bar would
+squeeze that screen for the rest of its fade.
+
+The bar slides in and the button grows in. Both leave at once, so a screen coming in has its
+final size from its first frame. The check reads `visibleEntries`, not the current route:
+
+| Tue 12:40 | On display | Bar |
+|---|---|---|
+| Settings open | Settings | Shown |
+| "How it works" tapped | Settings (fading out), How it works | Hidden at once |
+| "Done" tapped | How it works (fading out), Settings | Still hidden |
+| Fade finished | Settings | Slides in |
+| A tab tapped | Settings, Today (crossfading) | Shown throughout |
+
+**Tabs keep one size whether or not the bar shows.** The screen area keeps clear of the
+system's bottom inset only. Each tab adds `bottomBarClearance`, the bar's height above that
+inset, under its last item, and Settings lifts its snackbar by the same amount. Resizing the
+area as the bar came and went would squeeze a screen mid-fade, and scroll a list resting at its
+end.
+
+The bar's height is kept from its last layout, so the room stays while it is hidden. It is zero
+until the bar first shows, which only happens on a launch that starts with the intro.
 
 **Transitions.** Switching tabs crossfades on both platforms. A pushed screen, such as Log
 entry, keeps each platform's own transition: a slide on iOS. Every screen paints the app
@@ -1560,8 +1590,8 @@ App closed   → tap a warning   → [Today, Pressure]   → back   → [Today]
 | Android | An intent extra holding the tab's enum name. It is validated, since any app can start the launcher activity. |
 | iOS | `NotificationTaps`, which clears once the tab is shown, so a second tap opens it again. |
 
-A tap during onboarding waits until onboarding ends: Pressure has nothing to draw without a
-location.
+A tap during the intro or onboarding waits until onboarding ends: Pressure has nothing to draw
+without a location.
 
 Navigation uses JetBrains' multiplatform navigation-compose.
 
@@ -1659,14 +1689,38 @@ A stepped form. **Severity is the only required answer.**
 
 #### Settings
 
-Sensitivity, the notification switch and the permission row
-([§4.6](#46-notification-permission-intent-vs-capability)).
+Sensitivity, the location and its status, the notification switch and the permission row
+([§4.6](#46-notification-permission-intent-vs-capability)). Two links share one row below them:
+"How it works" opens the intro again, and "Privacy policy" opens the published policy, which
+Google Play requires to be reachable in the app. The last line credits Open-Meteo beside the
+version.
 
 **Debug builds add a debug section**, composed only when `AppInfo.buildType` is `DEBUG`:
 
 - Run the real fetch and reconcile.
 - Post the next warning now, without recording it as sent.
 - Clear warning history.
+
+#### Intro
+
+Three pages, each teaching one thing Today assumes: which days are circled, that warnings come
+ahead of a swing, and how to log a day. The user swipes or taps Next. Each page draws its
+picture with the app's own parts (`DayMarker`, the banner's colours, the severity swatches), so
+it looks the same in the app.
+
+**Skip and the last page's button do the same thing: leave the intro.** Where they lead depends
+on why it is open:
+
+| Opened as | Last button | Leaving goes to | Back from there |
+|---|---|---|---|
+| First launch (`intro`) | "Get started" | Onboarding | Leaves the app |
+| Replay (`how_it_works`) | "Done" | Settings | As usual |
+
+On a first launch the intro is popped on the way out, so Back from the location step closes
+the app instead of showing the intro again.
+
+The intro saves nothing. A new user who leaves before picking a location sees it again on the
+next launch, since the start screen follows `onboardingComplete` alone.
 
 #### Onboarding
 
