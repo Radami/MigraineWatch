@@ -18,6 +18,8 @@ for fixes alone, the minor number for anything users would notice.
 
 ## [Unreleased]
 
+## [1.5] — 2026-12-14 · versionCode 6
+
 ### Added
 - "Use my location" now follows you: if you allow location all the time, a move of 10 km or
   more switches the forecast and warnings to where you are, even while the app is closed.
@@ -44,14 +46,13 @@ for fixes alone, the minor number for anything users would notice.
 - In time zones that are not a whole number of hours from UTC, such as India's or Nepal's, the
   24- and 48-hour charts placed their points between readings instead of on the hour.
 
-### Internal
-- The iOS app follows the device too, has UI tests of its own, and can be built and run on a
-  Mac over SSH with `scripts/ios-remote.sh`.
-- `DESIGN.md` describes the multiplatform app; all logging goes through `Logger`.
-- Severities are stored by pinned wire names, and readings and sent warnings carry their place
-  (schema v4).
-- Emulator tests cover the intro, location following, the notification shade and the privacy
-  link; Robolectric journeys no longer share preferences.
+### Play "What's new"
+
+```
+Warnings now follow you: allow location all the time, and a move of 10 km or more switches the forecast and alerts to where you are. New users get a short intro, which Settings → How it works shows again. Pressure history is kept for each place, and a warning you already had isn't sent again when you come back. Settings now links to the privacy policy.
+
+Fixed: in time zones such as India's, the 24- and 48-hour charts plot their points on the hour.
+```
 
 ## [1.4] — 2026-11-23 · versionCode 5
 
@@ -214,7 +215,8 @@ First public release.
 - Notifications ahead of a pressure alert, at one of three sensitivity settings.
 - Onboarding that asks for a location and notification permission on first run.
 
-[Unreleased]: https://github.com/Radami/MigraineWatch/compare/v1.4...HEAD
+[Unreleased]: https://github.com/Radami/MigraineWatch/compare/v1.5...HEAD
+[1.5]: https://github.com/Radami/MigraineWatch/compare/v1.4...v1.5
 [1.4]: https://github.com/Radami/MigraineWatch/compare/v1.3...v1.4
 [1.3]: https://github.com/Radami/MigraineWatch/compare/v1.2...v1.3
 [1.2]: https://github.com/Radami/MigraineWatch/compare/v1.1...v1.2
