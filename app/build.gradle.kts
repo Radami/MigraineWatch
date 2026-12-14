@@ -61,8 +61,8 @@ android {
         applicationId = "com.radami.migrainewatch"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
 
         testInstrumentationRunner = "com.radami.migrainewatch.HiltTestRunner"
     }

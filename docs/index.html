@@ -25,17 +25,16 @@
     <section class="hero">
         <div class="wrap hero-layout">
             <div class="hero-copy">
-                <h1>Know the pressure is dropping before your head does.</h1>
+                <h1>Know the pressure is changing before your head does.</h1>
                 <p class="lede">
                     MigraineWatch checks the barometric pressure where you are and warns you
                     ahead of a change big enough to matter — so a bad day is something you
                     can plan for.
                 </p>
                 <div class="cta-row">
-                    <!-- TODO: replace with your Play Store listing URL once the app is live.
-                         The badge artwork is Google's own and must not be altered, recoloured
+                    <!-- The badge artwork is Google's own and must not be altered, recoloured
                          or redrawn — see play.google.com/intl/en_us/badges/. -->
-                    <a class="play-badge" href="#">
+                    <a class="play-badge" href="https://play.google.com/store/apps/details?id=com.radami.migrainewatch" rel="noopener">
                         <img src="google-play-badge.png" width="646" height="250"
                              alt="Get it on Google Play">
                     </a>
@@ -48,7 +47,7 @@
                     <div class="device-screen">
                         <img src="screenshot-today.png"
                              width="540" height="1181"
-                             alt="The Today screen for London: a red banner reading 'Elevated risk, multiple events, starts Saturday 21:00', above a seven-day outlook headed 'Elevated risk today' with a circle on each day to watch, and a symptom-free count of 5 days since a mild day on Monday 21 September."
+                             alt="The Today screen for London: a red banner reading 'Elevated risk, multiple events, underway since Sunday 12:00', above a seven-day outlook headed 'Elevated risk today' with today and tomorrow circled, and a symptom-free count of 5 days since a mild day on Wednesday 9 December."
                              loading="eager" decoding="async">
                     </div>
                 </div>
@@ -63,7 +62,8 @@
                 <h3>Warns you in advance</h3>
                 <p>
                     A notification arrives up to twelve hours before a qualifying pressure
-                    change begins, with how far it moves and when it starts.
+                    change begins, with how far it moves and when it starts. Let it use your
+                    location and the warnings follow you when you travel.
                 </p>
             </li>
             <li class="card">
@@ -116,8 +116,9 @@
                 To fetch a forecast the app sends your approximate coordinates and time
                 zone to <a href="https://open-meteo.com/" rel="noopener">Open-Meteo</a>,
                 the weather service it reads from, along with a place name if you search
-                for one. Those requests carry nothing else — no identifier, and nothing
-                about your symptoms.
+                for one. If you use your location, your phone's own geocoder (Google's
+                on Android) names the place. Those requests carry nothing else — no
+                identifier, and nothing about your symptoms.
                 <a href="privacy.html">The privacy policy sets out the detail.</a>
             </p>
         </div>
